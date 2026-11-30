@@ -151,6 +151,7 @@ interface ParentLookupItem {
   id: number | string;
   slug: string;
   title: string;
+  description?: string | null;
   parentId?: number | null;
   subcategoriesCount?: number;
 }
@@ -5225,6 +5226,7 @@ export default function EnterpriseSuperAdminDashboard() {
                         onChange={(e) => {
                           const langCode = e.target.value;
                           setSelectedLang(langCode);
+                          loadParentLookup(langCode);
                           loadCategoryServices(1, serviceSearch, serviceStatusFilter, serviceLimit, langCode);
                         }}
                         className="bg-transparent text-xs font-semibold text-amber-400 focus:outline-none cursor-pointer pr-1"
@@ -5452,14 +5454,33 @@ export default function EnterpriseSuperAdminDashboard() {
 
                               {/* Devotional Service Title & Sub */}
                               <td className="py-3 px-4">
-                                <div className="flex flex-col">
-                                  <span className="font-bold text-gray-100 group-hover:text-[#FFB300] transition text-sm">
-                                    {service.title}
-                                  </span>
-                                  <span className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">
-                                    {service.sub || 'Step-by-step sacred rituals'}
-                                  </span>
-                                </div>
+                                {(() => {
+                                  const matchedParent = parentLookupList.find(p =>
+                                    p.slug === sKey ||
+                                    p.slug === service.id ||
+                                    String(p.id) === String(service.id) ||
+                                    (p.slug?.includes('pooja') && sKey.includes('pooja')) ||
+                                    (p.slug?.includes('stotra') && sKey.includes('stotra')) ||
+                                    (p.slug?.includes('sloka') && sKey.includes('sloka')) ||
+                                    ((p.slug?.includes('song') || p.slug?.includes('bhajan')) && (sKey.includes('song') || sKey.includes('bhajan'))) ||
+                                    (p.slug?.includes('darshan') && (sKey.includes('darshan') || sKey.includes('stream'))) ||
+                                    (p.slug?.includes('festiv') && sKey.includes('festiv')) ||
+                                    (p.slug?.includes('temple') && sKey.includes('temple')) ||
+                                    ((p.slug?.includes('annadan') || p.slug?.includes('seva')) && (sKey.includes('annadan') || sKey.includes('seva') || sKey.includes('donat')))
+                                  );
+                                  const displayTitle = (selectedLang !== 'en' && matchedParent?.title) ? matchedParent.title : service.title;
+                                  const displaySub = (selectedLang !== 'en' && matchedParent?.description) ? matchedParent.description : service.sub;
+                                  return (
+                                    <div className="flex flex-col">
+                                      <span className="font-bold text-gray-100 group-hover:text-[#FFB300] transition text-sm">
+                                        {displayTitle}
+                                      </span>
+                                      <span className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">
+                                        {displaySub || 'Step-by-step sacred rituals'}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               {/* Canonical Key */}
