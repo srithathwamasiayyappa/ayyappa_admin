@@ -3386,16 +3386,32 @@ export default function EnterpriseSuperAdminDashboard() {
       const base64Data = event.target?.result as string;
       if (!base64Data) return;
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/content/${contentId}/image`, {
+        let res = await fetch(`${API_BASE_URL}/admin/content/${contentId}/image`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ image: base64Data })
         });
+
+        // Robust fallback: If POST /admin/content/:id/image is not deployed yet on server, use PUT /admin/content/:id
+        if (res.status === 404) {
+          const existingItem = devotionalContent.find(c => String(c.id) === String(contentId));
+          res = await fetch(`${API_BASE_URL}/admin/content/${contentId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: existingItem?.title || undefined,
+              slug: existingItem?.slug || undefined,
+              image: base64Data,
+              featuredImage: base64Data
+            })
+          });
+        }
+
         if (res.ok) {
           setNotification('Subcategory type artwork updated successfully!');
           loadDevotionalContent(1, searchQuery, selectedSubcategoryForTypes, typeLimit);
         } else {
-          const errData = await res.json();
+          const errData = await res.json().catch(() => ({}));
           alert('Upload failed: ' + (errData.message || res.statusText));
         }
       } catch (err: any) {
