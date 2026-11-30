@@ -849,6 +849,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const [typeFormSlug, setTypeFormSlug] = useState('');
   const [typeFormImage, setTypeFormImage] = useState('');
   const [modalPreviewImage, setModalPreviewImage] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
+  const [hoveredPreview, setHoveredPreview] = useState<{ url: string; title: string; subtitle?: string; x: number; y: number } | null>(null);
   const [typeFormSacredText, setTypeFormSacredText] = useState('');
   const [typeFormMeaning, setTypeFormMeaning] = useState('');
   const [typeFormDisplayOrder, setTypeFormDisplayOrder] = useState<number>(1);
@@ -1161,15 +1162,51 @@ export default function EnterpriseSuperAdminDashboard() {
   // ESC key listener to dismiss high-res image preview modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && modalPreviewImage) {
-        setModalPreviewImage(null);
+      if (e.key === 'Escape') {
+        if (modalPreviewImage) setModalPreviewImage(null);
+        if (hoveredPreview) setHoveredPreview(null);
       }
     };
-    if (modalPreviewImage) {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [modalPreviewImage, hoveredPreview]);
+
+  // Floating Hover Preview helper (calculates viewport coordinates so card is NEVER clipped by table overflow)
+  const showHoverPreview = (
+    e: React.MouseEvent<HTMLElement>,
+    url: string,
+    title: string,
+    subtitle?: string
+  ) => {
+    if (!url) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cardHeight = 270;
+    const cardWidth = 220;
+
+    // Center vertically on thumbnail, but clamp strictly within viewport bounds
+    let top = rect.top + rect.height / 2 - cardHeight / 2;
+    if (top < 16) top = 16;
+    if (top + cardHeight > window.innerHeight - 16) {
+      top = Math.max(16, window.innerHeight - cardHeight - 16);
     }
-  }, [modalPreviewImage]);
+
+    // Position horizontally: prefer right side, flip to left if near screen edge
+    let left = rect.right + 14;
+    if (left + cardWidth > window.innerWidth - 16) {
+      left = Math.max(16, rect.left - cardWidth - 14);
+    }
+
+    setHoveredPreview({ url, title, subtitle, x: left, y: top });
+  };
+
+  // Dismiss hover preview on scroll
+  useEffect(() => {
+    const handleScroll = () => {
+      if (hoveredPreview) setHoveredPreview(null);
+    };
+    window.addEventListener('scroll', handleScroll, true);
+    return () => window.removeEventListener('scroll', handleScroll, true);
+  }, [hoveredPreview]);
 
   // Sync CMS Editor fields when active tab or selected key changes
   useEffect(() => {
@@ -5503,23 +5540,29 @@ export default function EnterpriseSuperAdminDashboard() {
                               <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-center">
                                   {artworkSrc ? (
-                                    <div className="relative group/art flex items-center justify-center">
+                                    <div className="flex items-center justify-center">
                                       {/* Thumbnail Box */}
                                       <div
-                                        onClick={() => setModalPreviewImage({ url: resolveArtworkUrl(artworkSrc), title: service.title, subtitle: 'Category Artwork' })}
+                                        onMouseEnter={(e) => showHoverPreview(e, resolveArtworkUrl(artworkSrc), service.title, 'Category Artwork')}
+                                        onMouseLeave={() => setHoveredPreview(null)}
+                                        onClick={() => {
+                                          setHoveredPreview(null);
+                                          setModalPreviewImage({ url: resolveArtworkUrl(artworkSrc), title: service.title, subtitle: 'Category Artwork' });
+                                        }}
                                         className="relative w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0 cursor-pointer shadow hover:border-amber-400 transition"
                                       >
                                         <img
                                           src={resolveArtworkUrl(artworkSrc)}
                                           alt={service.title}
-                                          className="w-7 h-7 object-contain opacity-90 group-hover/art:opacity-100 transition"
+                                          className="w-7 h-7 object-contain opacity-90 group-hover:opacity-100 transition"
                                           onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                         />
-                                        <div className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
+                                        <div className="absolute inset-0 bg-black/75 opacity-0 hover:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
                                           <button
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
+                                              setHoveredPreview(null);
                                               setModalPreviewImage({ url: resolveArtworkUrl(artworkSrc), title: service.title, subtitle: 'Category Artwork' });
                                             }}
                                             className="p-1 hover:bg-neutral-700 rounded text-sky-300 transition"
@@ -5541,23 +5584,6 @@ export default function EnterpriseSuperAdminDashboard() {
                                             />
                                           </label>
                                         </div>
-                                      </div>
-
-                                      {/* Hover Pop-up Image Card */}
-                                      <div className="pointer-events-none group-hover/art:pointer-events-auto absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-40 hidden group-hover/art:flex flex-col items-center bg-[#071C14] border border-[#D4AF37]/80 rounded-xl p-2 shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_15px_rgba(212,175,55,0.25)] animate-in fade-in zoom-in-95 duration-150 min-w-[150px]">
-                                        <div className="w-28 h-28 rounded-lg bg-[#05150F] border border-[#1E5C41] overflow-hidden flex items-center justify-center p-1 mb-1.5">
-                                          <img
-                                            src={resolveArtworkUrl(artworkSrc)}
-                                            alt={service.title}
-                                            className="w-full h-full object-contain drop-shadow"
-                                          />
-                                        </div>
-                                        <span className="text-[11px] font-bold text-[#FFB300] truncate max-w-[130px] text-center">
-                                          {service.title}
-                                        </span>
-                                        <span className="text-[9px] text-emerald-400 font-mono mt-0.5">
-                                          Click to Enlarge
-                                        </span>
                                       </div>
                                     </div>
                                   ) : (
@@ -8897,62 +8923,56 @@ export default function EnterpriseSuperAdminDashboard() {
                                   <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                                     <div className="flex items-center justify-center">
                                       {cleanImg ? (
-                                        <div className="relative group/art flex items-center justify-center">
+                                        <div className="flex items-center justify-center">
                                           {/* Thumbnail Box */}
-                                          <div
-                                            onClick={() => setModalPreviewImage({ url: cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`, title: sub.title, subtitle: 'Subcategory Artwork' })}
-                                            className="relative w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0 cursor-pointer shadow hover:border-amber-400 transition"
-                                          >
-                                            <img
-                                              src={cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`}
-                                              alt={sub.title}
-                                              className="w-full h-full object-cover opacity-90 group-hover/art:opacity-100 transition"
-                                              onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
-                                            />
-                                            <div className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  setModalPreviewImage({ url: cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`, title: sub.title, subtitle: 'Subcategory Artwork' });
+                                          {(() => {
+                                            const fullSubImg = cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`;
+                                            return (
+                                              <div
+                                                onMouseEnter={(e) => showHoverPreview(e, fullSubImg, sub.title, 'Subcategory Artwork')}
+                                                onMouseLeave={() => setHoveredPreview(null)}
+                                                onClick={() => {
+                                                  setHoveredPreview(null);
+                                                  setModalPreviewImage({ url: fullSubImg, title: sub.title, subtitle: 'Subcategory Artwork' });
                                                 }}
-                                                className="p-1 hover:bg-neutral-700 rounded text-sky-300 transition"
-                                                title="Enlarge &amp; Preview"
+                                                className="relative w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0 cursor-pointer shadow hover:border-amber-400 transition"
                                               >
-                                                <Eye className="w-3 h-3" />
-                                              </button>
-                                              <label
-                                                onClick={(e) => e.stopPropagation()}
-                                                className="p-1 hover:bg-neutral-700 rounded text-amber-400 cursor-pointer transition"
-                                                title="Upload / Change Image"
-                                              >
-                                                <Upload className="w-3 h-3" />
-                                                <input
-                                                  type="file"
-                                                  accept="image/png, image/jpeg, image/webp"
-                                                  onChange={(e) => handleQuickSubcategoryImageUpload(sub.id, e)}
-                                                  className="hidden"
+                                                <img
+                                                  src={fullSubImg}
+                                                  alt={sub.title}
+                                                  className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition"
+                                                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                                 />
-                                              </label>
-                                            </div>
-                                          </div>
-
-                                          {/* Hover Pop-up Image Card */}
-                                          <div className="pointer-events-none group-hover/art:pointer-events-auto absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-40 hidden group-hover/art:flex flex-col items-center bg-[#071C14] border border-[#D4AF37]/80 rounded-xl p-2 shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_15px_rgba(212,175,55,0.25)] animate-in fade-in zoom-in-95 duration-150 min-w-[150px]">
-                                            <div className="w-28 h-28 rounded-lg bg-[#05150F] border border-[#1E5C41] overflow-hidden flex items-center justify-center p-1 mb-1.5">
-                                              <img
-                                                src={cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`}
-                                                alt={sub.title}
-                                                className="w-full h-full object-cover drop-shadow"
-                                              />
-                                            </div>
-                                            <span className="text-[11px] font-bold text-[#FFB300] truncate max-w-[130px] text-center">
-                                              {sub.title}
-                                            </span>
-                                            <span className="text-[9px] text-emerald-400 font-mono mt-0.5">
-                                              Click to Enlarge
-                                            </span>
-                                          </div>
+                                                <div className="absolute inset-0 bg-black/75 opacity-0 hover:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
+                                                  <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                      e.stopPropagation();
+                                                      setHoveredPreview(null);
+                                                      setModalPreviewImage({ url: fullSubImg, title: sub.title, subtitle: 'Subcategory Artwork' });
+                                                    }}
+                                                    className="p-1 hover:bg-neutral-700 rounded text-sky-300 transition"
+                                                    title="Enlarge &amp; Preview"
+                                                  >
+                                                    <Eye className="w-3 h-3" />
+                                                  </button>
+                                                  <label
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className="p-1 hover:bg-neutral-700 rounded text-amber-400 cursor-pointer transition"
+                                                    title="Upload / Change Image"
+                                                  >
+                                                    <Upload className="w-3 h-3" />
+                                                    <input
+                                                      type="file"
+                                                      accept="image/png, image/jpeg, image/webp"
+                                                      onChange={(e) => handleQuickSubcategoryImageUpload(sub.id, e)}
+                                                      className="hidden"
+                                                    />
+                                                  </label>
+                                                </div>
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
                                       ) : (
                                         <label
@@ -9283,27 +9303,33 @@ export default function EnterpriseSuperAdminDashboard() {
                                     const rawImg = item.featuredImage || item.image || item.imageUrl;
                                     const cleanImg = rawImg ? (rawImg.startsWith('http') || rawImg.startsWith('data:') ? rawImg : `${API_ORIGIN}${rawImg.startsWith('/') ? '' : '/'}${rawImg}`) : '';
                                     return cleanImg ? (
-                                      <div className="relative group/art flex items-center justify-center">
+                                      <div className="flex items-center justify-center">
                                         {/* Thumbnail Box */}
                                         <div
-                                          onClick={() => setModalPreviewImage({ url: cleanImg, title: item.title, subtitle: 'Subcategory Type Artwork' })}
+                                          onMouseEnter={(e) => showHoverPreview(e, cleanImg, item.title, 'Subcategory Type Artwork')}
+                                          onMouseLeave={() => setHoveredPreview(null)}
+                                          onClick={() => {
+                                            setHoveredPreview(null);
+                                            setModalPreviewImage({ url: cleanImg, title: item.title, subtitle: 'Subcategory Type Artwork' });
+                                          }}
                                           className="relative w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0 cursor-pointer shadow hover:border-amber-400 transition"
                                         >
                                           <img
                                             src={cleanImg}
                                             alt={item.title}
-                                            className="w-full h-full object-cover opacity-90 group-hover/art:opacity-100 transition"
+                                            className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition"
                                             onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                           />
-                                          <div className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
+                                          <div className="absolute inset-0 bg-black/75 opacity-0 hover:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
                                             <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
+                                                setHoveredPreview(null);
                                                 setModalPreviewImage({ url: cleanImg, title: item.title, subtitle: 'Subcategory Type Artwork' });
                                               }}
                                               className="p-1 hover:bg-neutral-700 rounded text-sky-300 transition"
-                                              title="Enlarge & Preview"
+                                              title="Enlarge &amp; Preview"
                                             >
                                               <Eye className="w-3 h-3" />
                                             </button>
@@ -9321,23 +9347,6 @@ export default function EnterpriseSuperAdminDashboard() {
                                               />
                                             </label>
                                           </div>
-                                        </div>
-
-                                        {/* Hover Pop-up Image Card */}
-                                        <div className="pointer-events-none group-hover/art:pointer-events-auto absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-40 hidden group-hover/art:flex flex-col items-center bg-[#071C14] border border-[#D4AF37]/80 rounded-xl p-2 shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_15px_rgba(212,175,55,0.25)] animate-in fade-in zoom-in-95 duration-150 min-w-[150px]">
-                                          <div className="w-28 h-28 rounded-lg bg-[#05150F] border border-[#1E5C41] overflow-hidden flex items-center justify-center p-1 mb-1.5">
-                                            <img
-                                              src={cleanImg}
-                                              alt={item.title}
-                                              className="w-full h-full object-cover drop-shadow"
-                                            />
-                                          </div>
-                                          <span className="text-[11px] font-bold text-[#FFB300] truncate max-w-[130px] text-center">
-                                            {item.title}
-                                          </span>
-                                          <span className="text-[9px] text-emerald-400 font-mono mt-0.5">
-                                            Click to Enlarge
-                                          </span>
                                         </div>
                                       </div>
                                     ) : (
@@ -15156,6 +15165,37 @@ export default function EnterpriseSuperAdminDashboard() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Global Floating Hover Preview Card (Fixed Portal - 100% Unclipped by Table Overflow) */}
+      {hoveredPreview && (
+        <div
+          style={{
+            position: 'fixed',
+            top: `${hoveredPreview.y}px`,
+            left: `${hoveredPreview.x}px`,
+          }}
+          className="pointer-events-none z-[9998] flex flex-col items-center bg-[#071C14] border-2 border-[#D4AF37] rounded-2xl p-3 shadow-[0_20px_50px_rgba(0,0,0,0.95),0_0_25px_rgba(212,175,55,0.35)] animate-in fade-in zoom-in-95 duration-150 w-[200px]"
+        >
+          <div className="w-40 h-40 rounded-xl bg-[#05150F] border border-[#1E5C41] overflow-hidden flex items-center justify-center p-2 mb-2 shadow-inner">
+            <img
+              src={hoveredPreview.url}
+              alt={hoveredPreview.title}
+              className="w-full h-full object-contain drop-shadow-md"
+            />
+          </div>
+          <span className="text-xs font-bold text-[#FFB300] truncate max-w-[180px] text-center">
+            {hoveredPreview.title}
+          </span>
+          {hoveredPreview.subtitle && (
+            <span className="text-[10px] text-gray-400 font-mono mt-0.5 truncate max-w-[180px]">
+              {hoveredPreview.subtitle}
+            </span>
+          )}
+          <span className="text-[10px] text-emerald-400 font-mono mt-1 flex items-center gap-1 font-semibold">
+            <span>🔍</span> Click to Enlarge
+          </span>
         </div>
       )}
 
