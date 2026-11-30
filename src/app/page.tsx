@@ -196,6 +196,9 @@ interface DevotionalContentItem {
   displayOrder?: number;
   categoryId: number;
   category?: any;
+  featuredImage?: string | null;
+  image?: string | null;
+  imageUrl?: string | null;
 }
 
 interface FestivalItem {
@@ -828,6 +831,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const [allSubcategoriesList, setAllSubcategoriesList] = useState<SubcategoryItem[]>([]);
   const [typeFormTitle, setTypeFormTitle] = useState('');
   const [typeFormSlug, setTypeFormSlug] = useState('');
+  const [typeFormImage, setTypeFormImage] = useState('');
   const [typeFormSacredText, setTypeFormSacredText] = useState('');
   const [typeFormMeaning, setTypeFormMeaning] = useState('');
   const [typeFormDisplayOrder, setTypeFormDisplayOrder] = useState<number>(1);
@@ -2963,7 +2967,7 @@ export default function EnterpriseSuperAdminDashboard() {
           parentId: item.categoryId,
           parentTitle: parentDetails?.title || item.category?.title || item.category?.translations?.[0]?.title || `Subcategory #${item.categoryId}`,
           parentSlug: parentDetails?.slug || item.category?.slug,
-          imageUrl: parentDetails?.imageUrl || item.category?.imageUrl || '',
+          imageUrl: item.featuredImage || item.image || item.imageUrl || parentDetails?.imageUrl || item.category?.imageUrl || '',
           translations: parentDetails?.translations || item.category?.translations || [],
           contents: parentDetails?.contents && parentDetails.contents.length > 0
             ? parentDetails.contents
@@ -3288,6 +3292,52 @@ export default function EnterpriseSuperAdminDashboard() {
     reader.readAsDataURL(file);
   };
 
+  const handleTypeImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file (PNG, JPG, or WebP)');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const base64Data = event.target?.result as string;
+      if (base64Data) setTypeFormImage(base64Data);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleQuickTypeImageUpload = (contentId: number | string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a valid image file (PNG, JPG, or WebP)');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const base64Data = event.target?.result as string;
+      if (!base64Data) return;
+      try {
+        const res = await fetch(`${API_BASE_URL}/admin/content/${contentId}/image`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: base64Data })
+        });
+        if (res.ok) {
+          setNotification('Subcategory type artwork updated successfully!');
+          loadDevotionalContent(1, searchQuery, selectedSubcategoryForTypes, typeLimit);
+        } else {
+          const errData = await res.json();
+          alert('Upload failed: ' + (errData.message || res.statusText));
+        }
+      } catch (err: any) {
+        alert('Upload failed: ' + err.message);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSaveSubcategory = async () => {
     if (!subFormTitle.trim()) {
       alert('Please enter a subcategory / chapter title');
@@ -3459,6 +3509,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setTypeFormSacredText('');
     setTypeFormMeaning('');
+    setTypeFormImage('');
     setTypeFormDisplayOrder(devotionalContent.length + 1);
     setTypeFormStatus('active');
     setTypeFormIsPublished(true);
@@ -3469,6 +3520,7 @@ export default function EnterpriseSuperAdminDashboard() {
     setEditingTypeId(item.id);
     setTypeFormTitle(item.title);
     setTypeFormSlug(item.slug);
+    setTypeFormImage(item.featuredImage || item.image || item.imageUrl || '');
     setTypeFormCategoryId(item.categoryId);
     loadAllSubcategoriesList(selectedLang);
     loadParentLookup(selectedLang);
@@ -3504,6 +3556,9 @@ export default function EnterpriseSuperAdminDashboard() {
           setTypeFormSacredText(d.exactSacredText || d.sacredText || '');
           setTypeFormMeaning(d.exactMeaning || d.meaning || '');
         }
+        if (d.featuredImage || d.image || d.imageUrl) {
+          setTypeFormImage(d.featuredImage || d.image || d.imageUrl);
+        }
       }
     } catch { }
 
@@ -3536,6 +3591,9 @@ export default function EnterpriseSuperAdminDashboard() {
       slug: typeFormSlug.trim() || `type-${Date.now()}`,
       sacredText: typeFormSacredText.trim(),
       meaning: typeFormMeaning.trim(),
+      featuredImage: typeFormImage.trim() || null,
+      image: typeFormImage.trim() || null,
+      imageUrl: typeFormImage.trim() || null,
       displayOrder: Number(typeFormDisplayOrder) || 1,
       status: typeFormStatus,
       isPublished: typeFormStatus === 'active',
@@ -7815,6 +7873,83 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
                   </div>
 
+                  {/* Subcategory Type Artwork / Image Upload */}
+                  <div className="bg-[#061A13] p-4 rounded-xl border border-[#1E5C41] space-y-3">
+                    <div className="flex items-center justify-between pb-2 border-b border-[#16422F]">
+                      <span className="text-[11px] font-bold text-[#FFB300] uppercase tracking-wider flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-[#FFB300]" />
+                        <span>Subcategory Type Artwork / Image</span>
+                      </span>
+                      <span className="text-[10px] text-emerald-400">
+                        PNG, JPG, WebP or Image URL
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center gap-4">
+                      {/* Image Preview Box */}
+                      <div className="relative w-20 h-20 rounded-xl bg-[#071C14] border-2 border-dashed border-[#1E5C41] overflow-hidden flex items-center justify-center flex-shrink-0 group">
+                        {typeFormImage ? (
+                          <>
+                            <img
+                              src={typeFormImage.startsWith('http') || typeFormImage.startsWith('data:') ? typeFormImage : `${API_ORIGIN}${typeFormImage.startsWith('/') ? '' : '/'}${typeFormImage}`}
+                              alt={typeFormTitle || 'Type Artwork'}
+                              className="w-full h-full object-cover"
+                              onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setTypeFormImage('')}
+                              className="absolute inset-0 bg-black/70 text-red-400 opacity-0 group-hover:opacity-100 flex items-center justify-center text-xs font-semibold transition"
+                              title="Remove Image"
+                            >
+                              <Trash2 className="w-4 h-4 mr-1" /> Remove
+                            </button>
+                          </>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center text-gray-500 text-center p-2">
+                            <ImageIcon className="w-6 h-6 text-gray-600 mb-1" />
+                            <span className="text-[9px] text-gray-400">No Image</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Upload and URL input */}
+                      <div className="flex-1 w-full space-y-2">
+                        <div className="flex items-center gap-2">
+                          <label className="cursor-pointer px-3.5 py-1.5 bg-[#0D2E21] hover:bg-[#133F2E] text-amber-300 hover:text-amber-200 border border-[#1E5C41] rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow">
+                            <Upload className="w-3.5 h-3.5 text-amber-400" />
+                            <span>Upload Image File</span>
+                            <input
+                              type="file"
+                              accept="image/png, image/jpeg, image/webp"
+                              onChange={handleTypeImageUpload}
+                              className="hidden"
+                            />
+                          </label>
+                          {typeFormImage && (
+                            <button
+                              type="button"
+                              onClick={() => setTypeFormImage('')}
+                              className="px-2.5 py-1.5 bg-red-900/30 hover:bg-red-900/50 text-red-300 border border-red-800/40 rounded-lg text-xs transition"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+
+                        <div>
+                          <input
+                            type="text"
+                            value={typeFormImage}
+                            onChange={(e) => setTypeFormImage(e.target.value)}
+                            placeholder="Or paste image URL (e.g. /uploads/images/... or https://...)"
+                            className="w-full bg-[#071C14] border border-[#1E5C41] rounded-lg px-3 py-1.5 text-xs text-gray-200 font-mono focus:outline-none focus:border-[#FFB300]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block font-bold text-[#FFB300] uppercase mb-1">
                       Sacred Chanting / Sanskrit / Telugu Mantras (Recitation Text)
@@ -7934,6 +8069,18 @@ export default function EnterpriseSuperAdminDashboard() {
 
                     {/* Scroll Canvas with Sacred Text & Meaning */}
                     <div className="bg-gradient-to-b from-[#082218] via-[#0A291E] to-[#071D15] p-5 text-center text-xs leading-relaxed max-h-[500px] overflow-y-auto space-y-4">
+                      {/* Step Artwork */}
+                      {typeFormImage && (
+                        <div className="w-20 h-20 mx-auto rounded-xl overflow-hidden border-2 border-[#D4AF37]/60 shadow-lg bg-[#061A13] flex items-center justify-center">
+                          <img
+                            src={typeFormImage.startsWith('http') || typeFormImage.startsWith('data:') ? typeFormImage : `${API_ORIGIN}${typeFormImage.startsWith('/') ? '' : '/'}${typeFormImage}`}
+                            alt={typeFormTitle || 'Verse Artwork'}
+                            className="w-full h-full object-cover"
+                            onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+                          />
+                        </div>
+                      )}
+
                       {/* Step Title in Radiant Gold */}
                       <h4 className="text-sm font-bold text-[#FFB300] tracking-wide uppercase">
                         {typeFormTitle || 'Type / Verse Title'}
@@ -8971,6 +9118,7 @@ export default function EnterpriseSuperAdminDashboard() {
                               />
                             </th>
                             <th className="px-4 py-3">ID</th>
+                            <th className="px-4 py-3 text-center">Artwork</th>
                             <th className="px-6 py-3">Type Title &amp; Slug</th>
                             <th className="px-6 py-3">Subcategory</th>
                             <th className="px-6 py-3">Status</th>
@@ -8997,6 +9145,48 @@ export default function EnterpriseSuperAdminDashboard() {
                                 />
                               </td>
                               <td className="px-4 py-4 font-mono text-gray-500">#{item.id}</td>
+                              <td className="px-4 py-4 text-center" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-center">
+                                  {(() => {
+                                    const img = item.featuredImage || item.image || item.imageUrl;
+                                    return img ? (
+                                      <div className="relative group/art w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0">
+                                        <img
+                                          src={img.startsWith('http') || img.startsWith('data:') ? img : `${API_ORIGIN}${img.startsWith('/') ? '' : '/'}${img}`}
+                                          alt={item.title}
+                                          className="w-full h-full object-cover opacity-90 group-hover/art:opacity-100 transition"
+                                          onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+                                        />
+                                        <label
+                                          className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center cursor-pointer transition rounded-lg"
+                                          title="Upload / Change Image"
+                                        >
+                                          <Upload className="w-3.5 h-3.5 text-amber-400" />
+                                          <input
+                                            type="file"
+                                            accept="image/png, image/jpeg, image/webp"
+                                            onChange={(e) => handleQuickTypeImageUpload(item.id, e)}
+                                            className="hidden"
+                                          />
+                                        </label>
+                                      </div>
+                                    ) : (
+                                      <label
+                                        className="w-9 h-9 rounded-lg bg-neutral-900 border border-dashed border-neutral-700 hover:border-amber-400 text-gray-500 hover:text-amber-400 flex items-center justify-center cursor-pointer transition flex-shrink-0"
+                                        title="Upload Image"
+                                      >
+                                        <Upload className="w-3.5 h-3.5" />
+                                        <input
+                                          type="file"
+                                          accept="image/png, image/jpeg, image/webp"
+                                          onChange={(e) => handleQuickTypeImageUpload(item.id, e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                    );
+                                  })()}
+                                </div>
+                              </td>
                               <td className="px-6 py-4">
                                 <div className="font-semibold text-gray-100">{item.title}</div>
                                 <div className="font-mono text-[11px] text-amber-400/90">/{item.slug}</div>
