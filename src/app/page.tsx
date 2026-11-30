@@ -4774,7 +4774,7 @@ export default function EnterpriseSuperAdminDashboard() {
       subtitles: [
         {
           key: 'devotional_services',
-          label: 'Devotional Services (9)',
+          label: 'Devotional Services (4)',
           onClick: () => {
             setActiveTab('devotional_services');
             setSelectedCategorySubtitle('devotional_services');
@@ -4896,14 +4896,14 @@ export default function EnterpriseSuperAdminDashboard() {
     if (activeTab === 'dashboard') return 'Dashboard';
     if (activeTab === 'cms') return 'Website / App CMS Management';
     if (activeTab === 'users') return `User Management â€” ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : 'Devotees'}`;
-    if (activeTab === 'devotional_services') return 'Categories â€” Devotional Services (9)';
+    if (activeTab === 'devotional_services') return 'Categories â€” Devotional Services (4)';
     if (activeTab === 'subcategories') return `Categories â€” Devotional Subcategories (${stats?.activeSubcategories ?? (subTotalCount || subcategories.length || 134)})`;
     if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) return `Categories â€” Sacred Temples (${templesList.length})`;
     if (activeTab === 'categories') return `Categories â€” ${selectedCategorySubtitle.toUpperCase()}`;
     if (activeTab === 'content') return `Spiritual Management Vidhanam â€” ${selectedVidhanamSubtitle === 'gods' ? 'Gods & Goddesses' : selectedVidhanamSubtitle === 'slokas' ? 'Slokas' : selectedVidhanamSubtitle === 'astothrams' ? 'Astothrams' : 'Stotras'}`;
     if (activeTab === 'audio') return `Spiritual Music â€” ${selectedMusicSubtitle.toUpperCase()}`;
     if (activeTab === 'users') return `User Management Ã¢â‚¬â€ ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : 'Devotees'}`;
-    if (activeTab === 'devotional_services') return 'Categories Ã¢â‚¬â€ Devotional Services (9)';
+    if (activeTab === 'devotional_services') return 'Categories Ã¢â‚¬â€ Devotional Services (4)';
     if (activeTab === 'subcategories') return `Categories Ã¢â‚¬â€ Devotional Subcategories (${stats?.activeSubcategories ?? (subTotalCount || subcategories.length || 134)})`;
     if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) return `Categories Ã¢â‚¬â€ Sacred Temples (${templesList.length})`;
     if (activeTab === 'categories') return `Categories Ã¢â‚¬â€ ${selectedCategorySubtitle.toUpperCase()}`;
