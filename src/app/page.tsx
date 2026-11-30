@@ -1881,7 +1881,8 @@ export default function EnterpriseSuperAdminDashboard() {
     pageNum = 1,
     search = serviceSearch,
     status = serviceStatusFilter,
-    currentLimit = serviceLimit
+    currentLimit = serviceLimit,
+    lang = selectedLang
   ) => {
     setLoadingServices(true);
     try {
@@ -1889,6 +1890,7 @@ export default function EnterpriseSuperAdminDashboard() {
       const adminUrl = new URL(`${API_BASE_URL}/admin/category-services`);
       adminUrl.searchParams.set('page', String(pageNum));
       adminUrl.searchParams.set('limit', String(currentLimit));
+      adminUrl.searchParams.set('lang', lang);
       if (search && search.trim() !== '') adminUrl.searchParams.set('search', search.trim());
       if (status && status !== 'all') adminUrl.searchParams.set('status', status);
 
@@ -5206,14 +5208,35 @@ export default function EnterpriseSuperAdminDashboard() {
                   <div>
                     <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
                       <FolderTree className="w-5 h-5 text-orange-400" />
-                      <span>Devotional Services Management (9 Sanctum Categories)</span>
+                      <span>Devotional Services Management (8 Categories)</span>
                     </h2>
                     <p className="text-xs text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                      Authoritative devotional services and sacred categories dynamically fetched from MySQL DB via API (<code className="text-amber-400">/api/v1/categories/services</code>). Devotees and Dharma Karthas access these services on the Saranam Ayyappa website and mobile app.
+                      Authoritative devotional services and sacred categories dynamically fetched from MySQL DB via API (<code className="text-amber-400">/api/v1/categories/services</code>). Images apply universally to all languages.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
+                    {/* 5-Language Dropdown & Selector */}
+                    <div className="flex items-center gap-2 bg-[#141414] border border-[#2C2C2C] rounded-lg px-2.5 py-1">
+                      <Globe className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="text-[11px] text-gray-400 font-medium">Language:</span>
+                      <select
+                        value={selectedLang}
+                        onChange={(e) => {
+                          const langCode = e.target.value;
+                          setSelectedLang(langCode);
+                          loadCategoryServices(1, serviceSearch, serviceStatusFilter, serviceLimit, langCode);
+                        }}
+                        className="bg-transparent text-xs font-semibold text-amber-400 focus:outline-none cursor-pointer pr-1"
+                      >
+                        <option value="te" className="bg-[#1E1E1E] text-gray-200">Telugu (తెలుగు)</option>
+                        <option value="kn" className="bg-[#1E1E1E] text-gray-200">Kannada (ಕನ್ನಡ)</option>
+                        <option value="ta" className="bg-[#1E1E1E] text-gray-200">Tamil (தமிழ்)</option>
+                        <option value="hi" className="bg-[#1E1E1E] text-gray-200">Hindi (हिन्दी)</option>
+                        <option value="en" className="bg-[#1E1E1E] text-gray-200">English</option>
+                      </select>
+                    </div>
+
                     <button
                       onClick={handleOpenCreateService}
                       className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
