@@ -333,20 +333,36 @@ const resolveTempleImageUrl = (url?: string) => {
 
 const categoryArtworkMap: Record<string, string> = {
   pooja: '/images/categories/art-pooja-trans.png',
+  'pooja-vidhanam': '/images/categories/art-pooja-trans.png',
   stotras: '/images/categories/art-stotras-trans.png',
+  'divine-stotras': '/images/categories/art-stotras-trans.png',
   slokas: '/images/categories/art-slokas-trans.png',
+  'daily-slokas': '/images/categories/art-slokas-trans.png',
   songs: '/images/categories/art-bhajans-trans.png',
   bhajans: '/images/categories/art-bhajans-trans.png',
+  'bhajans-songs': '/images/categories/art-bhajans-trans.png',
   'live-streams': '/images/categories/art-live-trans.png',
   live: '/images/categories/art-live-trans.png',
+  darshan: '/images/categories/art-live-trans.png',
+  'temple-darshan': '/images/categories/art-live-trans.png',
   panchangam: '/images/categories/art-panchangam-trans.png',
   festivals: '/images/categories/art-festivals-trans.png',
   temples: '/images/categories/art-temples-trans.png',
+  'sacred-temples': '/images/categories/art-temples-trans.png',
   donations: '/images/categories/art-donations-trans.png',
+  annadanam: '/images/categories/art-donations-trans.png',
+  'associated-sevas': '/images/categories/art-donations-trans.png',
+  sevas: '/images/categories/art-donations-trans.png',
 };
 
 const resolveArtworkUrl = (url?: string) => {
   if (!url || !url.trim()) return '';
+  // Normalize missing darshan artwork filename to art-live-trans.png
+  if (url.includes('art-darshan')) {
+    url = '/images/categories/art-live-trans.png';
+  } else if (url.includes('art-annadanam')) {
+    url = '/images/categories/art-donations-trans.png';
+  }
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) return url;
   if (url.startsWith('/uploads') || url.startsWith('uploads/')) {
     return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
@@ -5445,7 +5461,7 @@ export default function EnterpriseSuperAdminDashboard() {
                       <tbody className="divide-y divide-[#282828]">
                         {devotionalServices.map((service, index) => {
                           const sKey = (service.serviceId || service.id || '').toLowerCase();
-                          const artworkSrc = service.artwork || categoryArtworkMap[sKey] || categoryArtworkMap[service.id];
+                          const artworkSrc = service.artwork || service.image || categoryArtworkMap[sKey] || categoryArtworkMap[service.id];
                           const subCount = service.subcategoriesCount !== undefined
                             ? service.subcategoriesCount
                             : (parentCategoryCounts[sKey] ??
