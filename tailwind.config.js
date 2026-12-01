@@ -8,8 +8,10 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
+        sans: ['Poppins', 'IndicKrishnadevaraya', 'Noto Serif Kannada', 'Noto Serif Tamil', 'Noto Serif Devanagari', 'sans-serif'],
+        serif: ['Sree Krushnadevaraya', 'Noto Serif Kannada', 'Noto Serif Tamil', 'Noto Serif Devanagari', 'serif'],
         title: ['var(--admin-title-font)', 'Poppins', 'sans-serif'],
-        desc: ['var(--admin-desc-font)', 'Raleway', 'sans-serif'],
+        desc: ['var(--admin-desc-font)', 'Poppins', 'sans-serif'],
       },
       colors: {
         // Aligned with the official website theme colors

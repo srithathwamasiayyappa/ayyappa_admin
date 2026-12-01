@@ -23,8 +23,14 @@ export default function RootLayout({
   return (
     <html lang="te" data-lang="te" suppressHydrationWarning>
       <head>
-        {/* Preload NTR font directly for instant 0ms rendering */}
-        <link rel="preload" href="/fonts/NTR-Regular.ttf" as="font" type="font/ttf" crossOrigin="anonymous" />
+        {/* Preload Sree Krushnadevaraya font directly for instant 0ms rendering */}
+        <link rel="preload" href="/fonts/SreeKrushnadevaraya-Regular.ttf" as="font" type="font/ttf" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Sree+Krushnadevaraya&family=Poppins:wght@300;400;500;600;700;800;900&family=Noto+Serif+Kannada:wght@400;600;700&family=Noto+Serif+Tamil:wght@400;600;700&family=Noto+Serif+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap"
+          rel="stylesheet"
+        />
         {/* Instant Synchronous Language Initializer (Eliminates 2-second font-shift on refresh) */}
         <script
           dangerouslySetInnerHTML={{

@@ -2692,7 +2692,7 @@ export default function EnterpriseSuperAdminDashboard() {
     reader.readAsDataURL(file);
   };
 
-  // Sync document language attributes for multi-language font switching (NTR for Indic, Poppins for English)
+  // Sync document language attributes for multi-language font switching (Sri Krishnadevaraya style for Indic, Poppins for English)
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = selectedLang;
