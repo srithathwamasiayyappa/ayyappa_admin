@@ -2058,6 +2058,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const [userTotalPages, setUserTotalPages] = useState<number>(1);
   const [userSearch, setUserSearch] = useState<string>('');
   const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
+  const [selectedDkIds, setSelectedDkIds] = useState<number[]>([]);
   const [viewingUser, setViewingUser] = useState<AppUserItem | null>(null);
   const [loadingViewingUser, setLoadingViewingUser] = useState<boolean>(false);
   const [editingUser, setEditingUser] = useState<Partial<AppUserItem> | null>(null);
@@ -2102,6 +2103,25 @@ export default function EnterpriseSuperAdminDashboard() {
         setUserTotalPages(1);
       });
   }, [userPage, userLimit, userSearch, selectedLang]);
+
+  const handleImpersonateUser = async (userId: number, role: 'CUSTOMER' | 'DHARMA_KARTHA') => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/impersonate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.token) {
+        alert(json?.message || 'Failed to generate impersonation session.');
+        return;
+      }
+      const websiteBase = process.env.NEXT_PUBLIC_WEBSITE_URL || 'https://saranamayyappa.in';
+      window.open(`${websiteBase}/?impersonate=${encodeURIComponent(json.token)}`, '_blank', 'noopener,noreferrer');
+    } catch {
+      alert('Failed to connect to backend for user impersonation.');
+    }
+  };
 
   const handleViewCustomer = async (userId: number) => {
     setLoadingViewingUser(true);
@@ -4884,7 +4904,7 @@ export default function EnterpriseSuperAdminDashboard() {
             setEditingUser(null);
             loadUsers(1, userLimit, userSearch);
           },
-          isActive: activeTab === 'users' && selectedUserSubtitle === 'devotees',
+          isActive: activeTab === 'users' && userSubTab === 'all' && selectedUserSubtitle === 'devotees',
         },
         {
           key: 'dharma_karthas',
@@ -4893,9 +4913,23 @@ export default function EnterpriseSuperAdminDashboard() {
             setActiveTab('users');
             setSelectedUserSubtitle('dharma_karthas');
             setUserSubTab('all');
+            setSelectedDkRecord(null);
             loadDharmaKarthas();
           },
-          isActive: activeTab === 'users' && selectedUserSubtitle === 'dharma_karthas',
+          isActive: activeTab === 'users' && userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas',
+        },
+        {
+          key: 'deletion_requests',
+          label: `Deletion Requests (${deletionRequests.length})`,
+          onClick: () => {
+            setActiveTab('users');
+            setUserSubTab('requests');
+            setSelectedDkRecord(null);
+            setViewingUser(null);
+            setEditingUser(null);
+            loadDeletionRequests();
+          },
+          isActive: activeTab === 'users' && userSubTab === 'requests',
         },
       ],
     },
@@ -5331,6 +5365,8 @@ export default function EnterpriseSuperAdminDashboard() {
           {/* TAB: DEVOTIONAL SERVICES (Fetched from DB /categories/services) */}
           {activeTab === 'devotional_services' && (
             <div className="space-y-6">
+              {!isServiceEditModalOpen && (
+                <>
               {/* Header Card */}
               <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 shadow-xl">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -5878,10 +5914,13 @@ export default function EnterpriseSuperAdminDashboard() {
                 </div>
               )}
 
-              {/* MODAL: CREATE / EDIT DEVOTIONAL SERVICE */}
+                </>
+              )}
+
+              {/* INLINE PAGE: CREATE / EDIT DEVOTIONAL SERVICE */}
               {isServiceEditModalOpen && editingCategoryService && (
-                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-                  <div className="bg-[#1E1E1E] border border-[#FFB300]/40 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 my-8">
+                <div className="w-full">
+                  <div className="bg-[#1E1E1E] border border-[#FFB300]/30 rounded-2xl w-full p-6 shadow-xl space-y-5">
                     {/* Header */}
                     <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
                       <div className="flex items-center gap-2">
@@ -5897,12 +5936,42 @@ export default function EnterpriseSuperAdminDashboard() {
                           <p className="text-[11px] text-gray-400">Configure sacred category title, subtitle, icon glyph & artwork</p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => { setIsServiceEditModalOpen(false); setEditingCategoryService(null); }}
-                        className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-[#252525] transition"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex items-center gap-1 bg-[#141414] border border-[#2C2C2C] rounded-lg px-2 py-1 text-[11px]">
+                          <Globe className="w-3.5 h-3.5 text-amber-400 mr-1" />
+                          <span className="text-gray-400 font-semibold mr-1">DB LANG:</span>
+                          {[
+                            { code: 'te', label: 'తెలుగు (TE)' },
+                            { code: 'kn', label: 'ಕನ್ನಡ (KN)' },
+                            { code: 'en', label: 'English (EN)' },
+                            { code: 'ta', label: 'தமிழ் (TA)' },
+                            { code: 'hi', label: 'हिन्दी (HI)' },
+                          ].map((l) => (
+                            <button
+                              key={l.code}
+                              type="button"
+                              onClick={() => {
+                                setSelectedLang(l.code);
+                                setEditingCategoryService({ ...editingCategoryService, lang: l.code });
+                              }}
+                              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                                (editingCategoryService.lang || selectedLang) === l.code
+                                  ? 'bg-[#FFB300] text-black font-bold'
+                                  : 'text-gray-300 hover:bg-[#252525]'
+                              }`}
+                            >
+                              {l.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setIsServiceEditModalOpen(false); setEditingCategoryService(null); }}
+                          className="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-[#252525] transition"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Form */}
@@ -6055,6 +6124,27 @@ export default function EnterpriseSuperAdminDashboard() {
                           <option value="coming_soon">Coming Soon (Upcoming Preview)</option>
                           <option value="inactive">Inactive (Hidden / Draft)</option>
                         </select>
+                      </div>
+
+                      {/* Optional Direct Detail Screen Content */}
+                      <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-3 space-y-2">
+                        <label className="block text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                          Direct View Detail Content (Optional — Used when no Subcategories exist)
+                        </label>
+                        <textarea
+                          rows={5}
+                          value={editingCategoryService?.sacredText ?? editingCategoryService?.description ?? ''}
+                          onChange={(e) => {
+                            if (!editingCategoryService) return;
+                            setEditingCategoryService({
+                              ...editingCategoryService,
+                              sacredText: e.target.value,
+                              description: e.target.value,
+                            });
+                          }}
+                          placeholder="Enter sacred notes, procedure description, or full lyrics/HTML for direct Category detail view..."
+                          className="w-full bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                        />
                       </div>
 
                       {/* Modal Buttons */}
@@ -8362,150 +8452,98 @@ export default function EnterpriseSuperAdminDashboard() {
                         <span>Querying MySQL via Prisma server-side...</span>
                       </div>
                     ) : (
-                      <table className="w-full text-left text-xs text-gray-300">
-                        <thead className="bg-[#181818] uppercase tracking-wider text-gray-400 border-b border-[#2C2C2C]">
-                          <tr>
-                            <th className="px-4 py-3.5 w-10 text-center">
-                              <input
-                                type="checkbox"
-                                checked={categories.length > 0 && categories.every(c => selectedCategoryIds.includes(String(c.id)))}
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    setSelectedCategoryIds(Array.from(new Set([...selectedCategoryIds, ...categories.map(c => String(c.id))])));
-                                  } else {
-                                    const pageIds = new Set(categories.map(c => String(c.id)));
-                                    setSelectedCategoryIds(selectedCategoryIds.filter(id => !pageIds.has(id)));
-                                  }
-                                }}
-                                className="rounded bg-[#121212] border-[#3A3A3A] text-amber-500 focus:ring-amber-500 cursor-pointer"
-                              />
-                            </th>
-                            <th className="px-3 py-3.5 w-12 text-center">Artwork</th>
-                            <th className="px-4 py-3.5">ID</th>
-                            <th className="px-6 py-3.5">Category Title &amp; Subtitle ({selectedLang.toUpperCase()})</th>
-                            <th className="px-6 py-3.5">Slug</th>
-                            <th className="px-6 py-3.5">Subcategories</th>
-                            <th className="px-6 py-3.5">Content Type</th>
-                            <th className="px-6 py-3.5 text-center font-bold text-amber-400">Options / Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#2C2C2C]">
-                          {categories.length === 0 ? (
-                            <tr>
-                              <td colSpan={8} className="px-6 py-12 text-center text-gray-400">
-                                <BookOpen className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
-                                <p className="text-sm font-semibold">No categories found in database</p>
-                                <p className="text-xs text-gray-500 mt-1">Click &quot;Create Category&quot; above to add a new devotional category.</p>
-                              </td>
-                            </tr>
-                          ) : (
-                            categories.map((item) => {
-                              const catImg = item.imageUrl || item.artwork || '';
-                              return (
-                                <tr key={item.id} className="hover:bg-neutral-800/40 transition">
-                                  <td className="px-4 py-4 text-center">
-                                    <input
-                                      type="checkbox"
-                                      checked={selectedCategoryIds.includes(String(item.id))}
-                                      onChange={(e) => {
-                                        if (e.target.checked) {
-                                          setSelectedCategoryIds(prev => [...prev, String(item.id)]);
-                                        } else {
-                                          setSelectedCategoryIds(prev => prev.filter(id => id !== String(item.id)));
-                                        }
-                                      }}
-                                      className="rounded bg-[#121212] border-[#3A3A3A] text-amber-500 focus:ring-amber-500 cursor-pointer"
-                                    />
-                                  </td>
-                                  <td className="px-3 py-4 text-center">
-                                    <div className="w-10 h-10 rounded-lg bg-[#141414] border border-[#2C2C2C] overflow-hidden flex items-center justify-center mx-auto">
-                                      {catImg ? (
-                                        <img
-                                          src={catImg.startsWith('http') ? catImg : `${API_ORIGIN}${catImg.startsWith('/') ? '' : '/'}${catImg}`}
-                                          alt={item.title}
-                                          className="w-full h-full object-contain p-1"
-                                          onError={(e: any) => {
-                                            e.currentTarget.style.display = 'none';
-                                            if (e.currentTarget.parentElement) {
-                                              e.currentTarget.parentElement.innerHTML = '<span class="text-xs">🪔</span>';
-                                            }
-                                          }}
-                                        />
-                                      ) : (
-                                        <span className="text-xs">🪔</span>
-                                      )}
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 p-5">
+                        {dharmaKarthas.map((dk) => {
+                          const temples = Array.isArray(dk.temples) ? dk.temples : [];
+                          const primaryTemple = temples[0] || null;
+                          return (
+                            <div
+                              key={dk.id}
+                              className="bg-[#161616] border border-[#2C2C2C] hover:border-amber-500/40 rounded-xl p-4 flex flex-col justify-between gap-4 transition shadow-sm"
+                            >
+                              <div className="space-y-3">
+                                {/* Top Identity Row */}
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-600/30 to-amber-900/30 border border-amber-500/40 text-amber-300 font-bold flex items-center justify-center shrink-0">
+                                      {dk.fullName ? dk.fullName.charAt(0).toUpperCase() : 'D'}
                                     </div>
-                                  </td>
-                                  <td className="px-4 py-4 font-mono text-gray-500">#{item.id}</td>
-                                  <td className="px-6 py-4">
-                                    <div className="font-semibold text-gray-100 flex items-center gap-2">
-                                      <span className="text-orange-400">🪔</span>
-                                      <span>{item.title}</span>
+                                    <div className="min-w-0">
+                                      <h3 className="font-bold text-gray-100 text-sm truncate">{dk.fullName || 'Dharma Kartha'}</h3>
+                                      <p className="text-[11px] font-mono text-gray-400 truncate">{dk.phoneNumber || 'No phone'}</p>
                                     </div>
-                                    <div className="font-mono text-[11px] text-amber-400/90 mt-0.5">/{item.slug}</div>
-                                    {(item.subtitle || item.description) && (
-                                      <div className="text-[11px] text-gray-400 truncate max-w-sm mt-0.5" title={stripHtml(item.subtitle || item.description)}>
-                                        {stripHtml(item.subtitle || item.description)}
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
+                                    {dk.membershipRole || 'OWNER'}
+                                  </span>
+                                </div>
+
+                                {/* Contact & Location */}
+                                <div className="text-[11px] text-gray-400 space-y-1 border-t border-[#262626] pt-2.5">
+                                  {dk.email && <p className="truncate">✉️ {dk.email}</p>}
+                                  <p className="truncate">📍 {[dk.city, dk.state].filter(Boolean).join(', ') || 'Location not set'}</p>
+                                </div>
+
+                                {/* Governed Temple Box */}
+                                <div className="bg-[#121212] border border-[#262626] rounded-lg p-3 text-xs space-y-2">
+                                  {!primaryTemple ? (
+                                    <p className="text-[11px] text-gray-500 italic">No Temple assigned yet</p>
+                                  ) : (
+                                    <>
+                                      <div className="flex items-center justify-between gap-2">
+                                        <p className="font-bold text-amber-300 truncate">🛕 {primaryTemple.name}</p>
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
+                                          {primaryTemple.status || 'PUBLISHED'}
+                                        </span>
                                       </div>
-                                    )}
-                                  </td>
-                                  <td className="px-6 py-4 font-mono text-amber-400/90">{item.slug}</td>
-                                  <td className="px-6 py-4">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedParentCategoryFilter(String(item.id));
-                                        setActiveTab('subcategories');
-                                        setPageMode('LIST');
-                                        loadSubcategories(1, '', selectedLang, String(item.id));
-                                      }}
-                                      className="px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-semibold transition flex items-center gap-1.5"
-                                      title="View subcategories under this category"
-                                    >
-                                      <Layers className="w-3.5 h-3.5" />
-                                      <span className="font-bold">{item.subcategoriesCount || 0}</span>
-                                    </button>
-                                  </td>
-                                  <td className="px-6 py-4">
-                                    {item.isAudio ? (
-                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                                        <Music className="w-3 h-3" /> Audio Track
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/30">
-                                        <BookOpen className="w-3 h-3" /> Slokas & Mantras
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="px-6 py-4 text-center space-x-2 whitespace-nowrap">
-                                    <button
-                                      onClick={() => handleOpenViewCategory(item.id)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded text-sky-400 text-xs font-semibold transition"
-                                      title="View Category Details"
-                                    >
-                                      <Eye className="w-3.5 h-3.5" />
-                                      <span>View</span>
-                                    </button>
-                                    <button
-                                      onClick={() => handleOpenEditCategory(item)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded text-amber-400 text-xs font-semibold transition"
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                      <span>Edit</span>
-                                    </button>
-                                    <button
-                                      onClick={() => handleDeleteCategory(item.id, item.title)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-950/40 hover:bg-red-900/60 border border-red-800/40 rounded text-red-400 text-xs font-semibold transition"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                      <span>Delete</span>
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            }))}
-                        </tbody>
-                      </table>
+                                      <p className="text-[11px] text-gray-400 truncate">
+                                        Deity: <span className="text-gray-200">{primaryTemple.primaryDeity || '—'}</span>
+                                      </p>
+                                      <div className="grid grid-cols-4 gap-1.5 pt-1 text-[10px] text-center">
+                                        <span className="bg-[#1C1C1C] border border-[#2C2C2C] rounded py-1 text-gray-300">
+                                          <b>{primaryTemple.timings?.length || 0}</b> Timings
+                                        </span>
+                                        <span className="bg-[#1C1C1C] border border-[#2C2C2C] rounded py-1 text-gray-300">
+                                          <b>{primaryTemple.festivals?.length || 0}</b> Fest
+                                        </span>
+                                        <span className="bg-[#1C1C1C] border border-[#2C2C2C] rounded py-1 text-gray-300">
+                                          <b>{primaryTemple.events?.length || 0}</b> Events
+                                        </span>
+                                        <span className="bg-[#1C1C1C] border border-[#2C2C2C] rounded py-1 text-gray-300">
+                                          <b>{primaryTemple.gallery?.length || 0}</b> Media
+                                        </span>
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Actions */}
+                              <div className="flex items-center gap-2 pt-2 border-t border-[#262626]">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedDkRecord(dk);
+                                    setSelectedDkTempleIndex(0);
+                                    setActiveDkDetailTab('about');
+                                  }}
+                                  className="flex-1 px-3 py-1.5 bg-[#FFB300] hover:bg-amber-400 text-black rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View Record</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditCustomer(dk.id)}
+                                  className="px-3 py-1.5 bg-[#222] hover:bg-[#2C2C2C] border border-[#333] text-gray-200 rounded-lg text-xs font-semibold transition"
+                                >
+                                  Edit
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
 
@@ -9202,6 +9240,15 @@ export default function EnterpriseSuperAdminDashboard() {
                       >
                         <Plus className="w-4 h-4" />
                         <span>Add Subcategory Type</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleOpenCreateType(undefined)}
+                        className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition shadow-md flex-shrink-0"
+                        title="Add detailed screen content directly under a Category without Subcategory or Types"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add Direct Category Content</span>
                       </button>
                     </div>
                   </div>
@@ -10262,50 +10309,6 @@ export default function EnterpriseSuperAdminDashboard() {
           {/* TAB 8: USER MANAGEMENT & DELETION REQUESTS */}
           {activeTab === 'users' && (
             <div className="space-y-4">
-              {/* Sub-tab Navigation */}
-              <div className="flex items-center gap-3 bg-[#1E1E1E] p-3 rounded-xl border border-[#2C2C2C]">
-                <button
-                  onClick={() => {
-                    setUserSubTab('all');
-                    setSelectedUserSubtitle('devotees');
-                    setViewingUser(null);
-                    setEditingUser(null);
-                    loadUsers(1, userLimit, userSearch);
-                  }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${userSubTab === 'all' && selectedUserSubtitle === 'devotees'
-                    ? 'bg-[#FFB300] text-black shadow-lg shadow-amber-950/20'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-[#252525]'
-                    }`}
-                >
-                  <Users className="w-4 h-4" />
-                  <span>Devotees ({userTotal || users.length})</span>
-                </button>
-                <button
-                  onClick={() => { setUserSubTab('all'); setSelectedUserSubtitle('dharma_karthas'); loadDharmaKarthas(); }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas'
-                    ? 'bg-amber-600 text-white shadow-lg shadow-amber-950/20'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-[#252525]'
-                    }`}
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Dharma Karthas ({dharmaKarthas.length})</span>
-                </button>
-                <button
-                  onClick={() => setUserSubTab('requests')}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all relative ${userSubTab === 'requests'
-                    ? 'bg-rose-600 text-white shadow-lg shadow-rose-950/20'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-[#252525]'
-                    }`}
-                >
-                  <AlertTriangle className="w-4 h-4 text-amber-300" />
-                  <span>Deletion Requests ({deletionRequests.length})</span>
-                  {deletionRequests.length > 0 && (
-                    <span className="ml-1 px-1.5 py-0.2 text-[10px] bg-red-500 text-white font-bold rounded-full animate-pulse">
-                      {deletionRequests.length}
-                    </span>
-                  )}
-                </button>
-              </div>
 
               {/* View 1: Pending Deletion Requests */}
               {userSubTab === 'requests' && (
@@ -10420,7 +10423,7 @@ export default function EnterpriseSuperAdminDashboard() {
               )}
 
               {/* View 2A: Dedicated Dynamic Dharma Karthas Records View */}
-              {userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas' && (
+              {userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas' && !selectedDkRecord && (
                 <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
                   <div className="p-5 border-b border-[#2C2C2C] flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
@@ -10475,158 +10478,176 @@ export default function EnterpriseSuperAdminDashboard() {
                         <p className="text-gray-500">No trustees match the search criteria or have been approved yet.</p>
                       </div>
                     ) : (
-                      <table className="w-full text-left text-xs text-gray-300">
-                        <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
-                          <tr>
-                            <th className="px-5 py-3">Trustee / Dharma Kartha</th>
-                            <th className="px-5 py-3">Governed Mandir(s)</th>
-                            <th className="px-5 py-3">Sacred Modules & Assets</th>
-                            <th className="px-5 py-3">Mandir Contact & Speciality</th>
-                            <th className="px-5 py-3 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#2C2C2C]">
-                          {dharmaKarthas.map((dk) => (
-                            <tr key={dk.id} className="hover:bg-neutral-800/40 transition">
-                              {/* 1. Trustee Identity */}
-                              <td className="px-5 py-4 align-top">
-                                <div className="flex items-start gap-3">
-                                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-600/30 to-amber-900/30 border border-amber-600/40 text-amber-300 font-bold flex items-center justify-center shrink-0">
-                                    {dk.fullName ? dk.fullName.charAt(0).toUpperCase() : 'D'}
-                                  </div>
-                                  <div>
-                                    <p className="font-bold text-gray-100 flex items-center gap-1.5">
-                                      <span>{dk.fullName || 'Dharma Kartha'}</span>
-                                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                        {dk.membershipRole || 'OWNER'}
-                                      </span>
-                                    </p>
-                                    <p className="text-[11px] font-mono text-gray-400 mt-0.5">{dk.phoneNumber || 'No phone'}</p>
-                                    {dk.email && <p className="text-[11px] text-gray-500">{dk.email}</p>}
-                                    <p className="text-[10px] text-gray-400 mt-1">
-                                      📍 {dk.city}, {dk.state}
-                                    </p>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* 2. Governed Temples */}
-                              <td className="px-5 py-4 align-top">
-                                {(!dk.temples || dk.temples.length === 0) ? (
-                                  <span className="text-gray-500 italic text-[11px]">No Temple assigned yet</span>
-                                ) : (
-                                  <div className="space-y-2">
-                                    {dk.temples.map((t: any) => (
-                                      <div key={t.id} className="bg-[#141414] border border-[#2C2C2C] p-2.5 rounded-lg">
-                                        <div className="flex items-center justify-between gap-2">
-                                          <p className="font-bold text-amber-300 text-xs flex items-center gap-1">
-                                            <span>🛕</span>
-                                            <span>{t.name}</span>
-                                          </p>
-                                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                            {t.status || 'PUBLISHED'}
-                                          </span>
-                                        </div>
-                                        <p className="text-[11px] text-gray-400 mt-0.5">
-                                          Deity: <span className="text-gray-200 font-semibold">{t.primaryDeity}</span> • 📍 {t.city}, {t.state}
-                                        </p>
-                                        {t.alternateName && (
-                                          <p className="text-[10px] text-gray-500 italic">Local name: {t.alternateName}</p>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 3. Sacred Modules Summary Badges */}
-                              <td className="px-5 py-4 align-top">
-                                {(!dk.temples || dk.temples.length === 0) ? (
-                                  <span className="text-gray-500 italic text-[11px]">—</span>
-                                ) : (
-                                  <div className="space-y-2">
-                                    {dk.temples.map((t: any) => (
-                                      <div key={t.id} className="grid grid-cols-2 gap-1.5 text-[11px]">
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>📅</span>
-                                          <span><b>{t.events?.length || 0}</b> Events</span>
-                                        </span>
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>🪔</span>
-                                          <span><b>{t.festivals?.length || 0}</b> Festivals</span>
-                                        </span>
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>⏰</span>
-                                          <span><b>{t.timings?.length || 0}</b> Timings</span>
-                                        </span>
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>🖼️</span>
-                                          <span><b>{t.gallery?.length || 0}</b> Media</span>
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 4. Mandir Contact & Speciality */}
-                              <td className="px-5 py-4 align-top max-w-xs">
-                                {(!dk.temples || dk.temples.length === 0) ? (
-                                  <span className="text-gray-500 italic text-[11px]">—</span>
-                                ) : (
-                                  <div className="space-y-1.5 text-[11px]">
-                                    {dk.temples[0].officePhone && (
-                                      <p className="text-gray-300 flex items-center gap-1">
-                                        <Phone className="w-3 h-3 text-emerald-400 shrink-0" />
-                                        <span>{dk.temples[0].officePhone}</span>
-                                      </p>
-                                    )}
-                                    {dk.temples[0].officialEmail && (
-                                      <p className="text-gray-400 flex items-center gap-1 truncate" title={dk.temples[0].officialEmail}>
-                                        <Mail className="w-3 h-3 text-sky-400 shrink-0" />
-                                        <span className="truncate">{dk.temples[0].officialEmail}</span>
-                                      </p>
-                                    )}
-                                    {dk.temples[0].speciality && (
-                                      <p className="text-gray-400 line-clamp-2 mt-1 italic text-[10px] leading-relaxed border-t border-[#2C2C2C] pt-1">
-                                        ✨ {dk.temples[0].speciality}
-                                      </p>
-                                    )}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 5. Actions */}
-                              <td className="px-5 py-4 align-top text-right">
-                                <div className="flex flex-col items-end gap-1.5">
-                                  <button
-                                    onClick={() => {
-                                      setSelectedDkRecord(dk);
-                                      setSelectedDkTempleIndex(0);
-                                      setActiveDkDetailTab('about');
-                                    }}
-                                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
-                                    title="View full sacred details (Events, Festivals, Contact, Timings, Gallery, Speciality, About)"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                    <span>View Record</span>
-                                  </button>
-
-                                  <button
-                                    onClick={() => handleSoftDeleteUser(dk.id, dk.fullName || dk.phoneNumber)}
-                                    disabled={actionLoadingId === dk.id}
-                                    className="px-2.5 py-1 bg-[#252525] hover:bg-neutral-800 text-gray-400 hover:text-amber-400 border border-[#333] rounded text-[11px] font-semibold flex items-center gap-1 transition"
-                                    title="Deactivate trustee account"
-                                  >
-                                    <Archive className="w-3 h-3" />
-                                    <span>Deactivate</span>
-                                  </button>
-                                </div>
-                              </td>
+                      <>
+                        {selectedDkIds.length > 0 && (
+                          <div className="px-5 py-2.5 bg-red-950/30 border-b border-red-500/30 flex items-center justify-between text-xs">
+                            <span className="text-red-300 font-semibold">
+                              {selectedDkIds.length} Dharma Kartha record{selectedDkIds.length > 1 ? 's' : ''} selected
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDkIds([])}
+                                className="px-2.5 py-1 rounded bg-[#222] hover:bg-[#2C2C2C] text-gray-300 transition"
+                              >
+                                Clear
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!window.confirm(`Permanently delete ${selectedDkIds.length} selected Dharma Kartha record(s)?`)) return;
+                                  const res = await fetch(`${API_BASE_URL}/admin/users/bulk-delete`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ ids: selectedDkIds }),
+                                  });
+                                  if (res.ok) {
+                                    setSelectedDkIds([]);
+                                    loadDharmaKarthas(dkSearch);
+                                  } else {
+                                    alert('Failed to delete selected Dharma Kartha records.');
+                                  }
+                                }}
+                                className="px-3 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-semibold transition"
+                              >
+                                Delete Selected
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        <table className="w-full text-left text-xs text-gray-300">
+                          <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                            <tr>
+                              <th className="px-4 py-3 w-10">
+                                <input
+                                  type="checkbox"
+                                  checked={dharmaKarthas.length > 0 && dharmaKarthas.every((dk) => selectedDkIds.includes(dk.id))}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedDkIds(dharmaKarthas.map((dk) => dk.id));
+                                    } else {
+                                      setSelectedDkIds([]);
+                                    }
+                                  }}
+                                  className="rounded border-gray-600 bg-[#141414]"
+                                />
+                              </th>
+                              <th className="px-5 py-3">Dharma Kartha</th>
+                              <th className="px-5 py-3">Temples Added</th>
+                              <th className="px-5 py-3">Managed Temple</th>
+                              <th className="px-5 py-3">Status</th>
+                              <th className="px-5 py-3 text-right">Actions</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-[#2C2C2C]">
+                            {dharmaKarthas.map((dk) => {
+                              const primaryTemple = Array.isArray(dk.temples) && dk.temples.length > 0 ? dk.temples[0] : null;
+                              const isSelected = selectedDkIds.includes(dk.id);
+                              return (
+                                <tr key={dk.id} className="hover:bg-neutral-800/40 transition">
+                                  <td className="px-4 py-3.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedDkIds((prev) => [...prev, dk.id]);
+                                        } else {
+                                          setSelectedDkIds((prev) => prev.filter((id) => id !== dk.id));
+                                        }
+                                      }}
+                                      className="rounded border-gray-600 bg-[#141414]"
+                                    />
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-8 h-8 rounded-full bg-amber-600/25 border border-amber-500/40 text-amber-300 font-bold flex items-center justify-center shrink-0">
+                                        {dk.fullName ? dk.fullName.charAt(0).toUpperCase() : 'D'}
+                                      </div>
+                                      <div>
+                                        <p className="font-semibold text-gray-100">{dk.fullName || 'Dharma Kartha'}</p>
+                                        <p className="text-[11px] text-gray-400">
+                                          {dk.phoneNumber || '—'}{dk.email ? ` • ${dk.email}` : ''}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                      {Array.isArray(dk.temples) ? dk.temples.length : 0} {Array.isArray(dk.temples) && dk.temples.length === 1 ? 'Temple' : 'Temples'}
+                                    </span>
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    {primaryTemple ? (
+                                      <div>
+                                        <p className="font-medium text-amber-300">{primaryTemple.name}</p>
+                                        <p className="text-[11px] text-gray-400">{[primaryTemple.city, primaryTemple.state].filter(Boolean).join(', ') || '—'}</p>
+                                      </div>
+                                    ) : (
+                                      <span className="text-gray-500 italic">No Temple assigned</span>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                      dk.isSuspended
+                                        ? 'bg-red-500/10 text-red-400 border-red-500/30'
+                                        : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                                    }`}>
+                                      {dk.isSuspended ? 'Suspended' : 'Active'}
+                                    </span>
+                                  </td>
+                                  <td className="px-5 py-3.5 text-right">
+                                    <div className="inline-flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedDkRecord(dk);
+                                          setSelectedDkTempleIndex(0);
+                                          setActiveDkDetailTab('about');
+                                        }}
+                                        className="px-3 py-1.5 bg-[#FFB300] hover:bg-amber-400 text-black rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                        <span>View Record</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleEditCustomer(dk.id)}
+                                        className="px-3 py-1.5 bg-[#222] hover:bg-[#2C2C2C] border border-[#333] text-gray-200 rounded-lg text-xs font-semibold transition"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleImpersonateUser(dk.id, 'DHARMA_KARTHA')}
+                                        className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/30 text-emerald-300 rounded-lg text-xs font-semibold transition"
+                                      >
+                                        Login
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          if (!window.confirm(`Permanently delete ${dk.fullName || 'this Dharma Kartha'}?`)) return;
+                                          const res = await fetch(`${API_BASE_URL}/admin/users/${dk.id}/permanent-delete`, { method: 'DELETE' });
+                                          if (res.ok) {
+                                            setSelectedDkIds((prev) => prev.filter((id) => id !== dk.id));
+                                            loadDharmaKarthas(dkSearch);
+                                          } else {
+                                            alert('Failed to delete Dharma Kartha.');
+                                          }
+                                        }}
+                                        className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600/35 border border-red-500/30 text-red-300 rounded-lg text-xs font-semibold transition"
+                                      >
+                                        Delete
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </>
                     )}
                   </div>
                 </div>
@@ -10723,9 +10744,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                 </th>
                                 <th className="py-3 px-4">Customer</th>
                                 <th className="py-3 px-4">Contact</th>
-                                <th className="py-3 px-4">Personal</th>
                                 <th className="py-3 px-4">Location</th>
-                                <th className="py-3 px-4">Preferences</th>
                                 <th className="py-3 px-4">Status</th>
                                 <th className="py-3 px-4 text-right">Actions</th>
                               </tr>
@@ -10774,21 +10793,8 @@ export default function EnterpriseSuperAdminDashboard() {
                                       <div className="text-[11px] text-gray-400">{u.email || '—'}</div>
                                     </td>
                                     <td className="py-3 px-4">
-                                      <div className="text-gray-200">{u.gender || '—'} {u.dateOfBirth ? `• ${u.dateOfBirth}` : ''}</div>
-                                      <div className="text-[11px] text-gray-400">
-                                        {u.rashiName || '—'} / {u.nakshatraName || '—'}
-                                      </div>
-                                    </td>
-                                    <td className="py-3 px-4">
                                       <div className="text-gray-200">
-                                        {[u.city, u.district, u.state].filter(Boolean).join(', ') || '—'}
-                                      </div>
-                                      <div className="text-[11px] text-gray-400 font-mono">{u.pincode || '—'}</div>
-                                    </td>
-                                    <td className="py-3 px-4">
-                                      <div className="uppercase font-mono text-amber-400">{u.preferredLang || '—'}</div>
-                                      <div className="text-[11px] text-gray-400">
-                                        Updates: {u.devotionalUpdatesEnabled ? 'On' : 'Off'}
+                                        {[u.city, u.state].filter(Boolean).join(', ') || '—'}
                                       </div>
                                     </td>
                                     <td className="py-3 px-4">
@@ -10929,6 +10935,13 @@ export default function EnterpriseSuperAdminDashboard() {
                         </div>
                         <button
                           type="button"
+                          onClick={() => handleImpersonateUser(viewingUser.id, 'CUSTOMER')}
+                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition"
+                        >
+                          Login as Customer
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleEditCustomer(viewingUser.id)}
                           className="px-3.5 py-2 bg-[#141414] hover:bg-[#252525] border border-amber-500/40 rounded-lg text-xs font-semibold text-amber-400 flex items-center gap-1.5 transition"
                         >
@@ -10940,7 +10953,8 @@ export default function EnterpriseSuperAdminDashboard() {
                       {loadingViewingUser ? (
                         <div className="py-12 text-center text-xs text-gray-400">Loading customer record...</div>
                       ) : (
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        <>
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                           <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
                             <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Personal Information</h4>
                             <div className="space-y-2 text-xs">
@@ -10974,7 +10988,74 @@ export default function EnterpriseSuperAdminDashboard() {
                               <div className="flex justify-between"><span className="text-gray-500">Account Status</span><span className={viewingUser.isSuspended ? 'text-red-400 font-semibold' : 'text-emerald-400 font-semibold'}>{viewingUser.isSuspended ? 'Suspended' : 'Active'}</span></div>
                             </div>
                           </div>
+
+                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Account &amp; Activity</h4>
+                            <div className="space-y-2 text-xs">
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Customer ID</span><span className="text-gray-100 font-mono">#{viewingUser.id}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Created At</span><span className="text-gray-100 font-medium">{viewingUser.createdAt ? new Date(viewingUser.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Last Updated</span><span className="text-gray-100 font-medium">{(viewingUser as any).updatedAt ? new Date((viewingUser as any).updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Last Active</span><span className="text-gray-100 font-medium">{(viewingUser as any).lastActiveAt ? new Date((viewingUser as any).lastActiveAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Device UUID</span><span className="text-gray-100 font-mono truncate max-w-[180px]" title={(viewingUser as any).deviceUuid || ''}>{(viewingUser as any).deviceUuid || '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Linked Google</span><span className="text-gray-100 font-medium">{(viewingUser as any).googleId ? 'Linked' : 'Not Linked'}</span></div>
+                            </div>
+                          </div>
                         </div>
+
+                        {Array.isArray((viewingUser as any).temples) && (viewingUser as any).temples.length > 0 && (
+                          <div className="bg-[#141414] border border-amber-500/30 rounded-xl p-4 space-y-4">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">
+                                Dharmakartha &amp; Governed Temples ({(viewingUser as any).temples.length})
+                              </h4>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                DHARMA KARTHA
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                              {(viewingUser as any).temples.map((t: any) => (
+                                <div key={t.id} className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2.5 text-xs">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <p className="font-bold text-amber-300 text-sm">🛕 {t.name}</p>
+                                      {t.alternateName && <p className="text-[11px] text-gray-400 italic">{t.alternateName}</p>}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                        {t.membershipRole || 'OWNER'}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                        {t.status || 'PUBLISHED'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-300">
+                                    <div><span className="text-gray-500">Primary Deity:</span> {t.primaryDeity || '—'}</div>
+                                    <div><span className="text-gray-500">Location:</span> {[t.city, t.state].filter(Boolean).join(', ') || '—'}</div>
+                                    {t.addressLine && (
+                                      <div className="col-span-2"><span className="text-gray-500">Address:</span> {t.addressLine}</div>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-4 gap-1.5 pt-1 text-[11px]">
+                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                      <b>{t.timings?.length || 0}</b> Timings
+                                    </span>
+                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                      <b>{t.festivals?.length || 0}</b> Festivals
+                                    </span>
+                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                      <b>{t.events?.length || 0}</b> Events
+                                    </span>
+                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                      <b>{t.gallery?.length || 0}</b> Media
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        </>
                       )}
                     </div>
                   )}
@@ -11184,447 +11265,212 @@ export default function EnterpriseSuperAdminDashboard() {
               )}
 
               {/* MODAL DIALOG: COMPLETE DYNAMIC DHARMA KARTHA & MANDIR RECORD DETAILS */}
-              {selectedDkRecord && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-                  <div className="bg-[#1C1C1C] border border-[#333] rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                    {/* Modal Top Bar */}
-                    <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between bg-[#171717]">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-amber-600/30 border border-amber-600/50 flex items-center justify-center text-amber-300 font-bold text-base shrink-0">
-                          {selectedDkRecord.fullName ? selectedDkRecord.fullName.charAt(0).toUpperCase() : 'D'}
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h2 className="text-base font-bold text-gray-100">{selectedDkRecord.fullName}</h2>
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                              {selectedDkRecord.membershipRole || 'OWNER'}
-                            </span>
-                          </div>
-                          <p className="text-xs text-gray-400 mt-0.5">
-                            📞 {selectedDkRecord.phoneNumber || 'N/A'} • ✉️ {selectedDkRecord.email || 'N/A'} • 📍 {selectedDkRecord.city}, {selectedDkRecord.state}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        onClick={() => setSelectedDkRecord(null)}
-                        className="w-8 h-8 rounded-lg bg-[#252525] hover:bg-[#333] text-gray-400 hover:text-white flex items-center justify-center transition"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {/* Temple Selector (if multiple temples) */}
-                    {selectedDkRecord.temples && selectedDkRecord.temples.length > 1 && (
-                      <div className="px-5 py-2.5 bg-[#141414] border-b border-[#2C2C2C] flex items-center gap-2 overflow-x-auto">
-                        <span className="text-xs font-semibold text-gray-400">Managing Temple:</span>
-                        {selectedDkRecord.temples.map((temple: any, idx: number) => (
+              {selectedDkRecord && (() => {
+                const temples = Array.isArray(selectedDkRecord.temples) ? selectedDkRecord.temples : [];
+                const temple = temples[selectedDkTempleIndex] || temples[0] || null;
+                return (
+                  <div className="w-full">
+                    <div className="bg-[#1E1E1E] border border-[#2C2C2C] rounded-2xl w-full flex flex-col shadow-xl overflow-hidden">
+                      <div className="p-5 border-b border-[#2C2C2C] flex flex-wrap items-center justify-between gap-4 bg-[#171717]">
+                        <div className="flex items-center gap-3.5">
                           <button
-                            key={temple.id}
-                            onClick={() => setSelectedDkTempleIndex(idx)}
-                            className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${selectedDkTempleIndex === idx
-                              ? 'bg-amber-600 text-white shadow-sm'
-                              : 'bg-[#222] text-gray-300 hover:bg-[#2C2C2C]'
-                              }`}
+                            type="button"
+                            onClick={() => setSelectedDkRecord(null)}
+                            className="px-3 py-1.5 bg-[#252525] hover:bg-[#333] border border-[#333] rounded-lg text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 transition"
                           >
-                            🛕 {temple.name}
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            <span>Back to Dharma Karthas</span>
                           </button>
-                        ))}
-                      </div>
-                    )}
+                          <div className="w-11 h-11 rounded-full bg-amber-600/30 border-2 border-amber-500/60 flex items-center justify-center text-amber-300 font-bold text-base shrink-0">
+                            {selectedDkRecord.fullName ? selectedDkRecord.fullName.charAt(0).toUpperCase() : 'D'}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h2 className="text-base font-bold text-gray-100">{selectedDkRecord.fullName || 'Dharma Kartha'}</h2>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                {selectedDkRecord.membershipRole || 'OWNER'} • {selectedDkRecord.membershipStatus || 'APPROVED'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              {selectedDkRecord.phoneNumber || 'No phone'} • Trustee ID #{selectedDkRecord.id} • Joined{' '}
+                              {selectedDkRecord.createdAt
+                                ? new Date(selectedDkRecord.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+                                : '—'}
+                            </p>
+                          </div>
+                        </div>
 
-                    {/* Modal Content Body */}
-                    {(!selectedDkRecord.temples || selectedDkRecord.temples.length === 0) ? (
-                      <div className="p-12 text-center text-xs text-gray-400 space-y-2">
-                        <Landmark className="w-8 h-8 text-gray-500 mx-auto mb-2" />
-                        <p className="font-semibold text-gray-200">No Holy Temple Associated With This Trustee Yet</p>
-                        <p className="text-gray-500">This Dharma Kartha has registered their account but has not yet linked or registered a mandir.</p>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                              selectedDkRecord.isSuspended
+                                ? 'bg-red-500/10 text-red-400 border-red-500/30'
+                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            }`}
+                          >
+                            ● {selectedDkRecord.isSuspended ? 'Suspended' : 'Active'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleImpersonateUser(selectedDkRecord.id, 'DHARMA_KARTHA')}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition"
+                          >
+                            Login as Dharmakartha
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const dkId = selectedDkRecord.id;
+                              setSelectedDkRecord(null);
+                              handleEditCustomer(dkId);
+                            }}
+                            className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-amber-400 text-black rounded-lg text-xs font-bold transition"
+                          >
+                            Edit Dharmakartha
+                          </button>
+                        </div>
                       </div>
-                    ) : (
-                      (() => {
-                        const temple = selectedDkRecord.temples[selectedDkTempleIndex] || selectedDkRecord.temples[0];
-                        return (
-                          <div className="flex-1 flex flex-col overflow-hidden">
-                            {/* 7 Modules Navigation Tabs */}
-                            <div className="flex items-center gap-1.5 px-5 pt-3 border-b border-[#2C2C2C] bg-[#141414] overflow-x-auto text-xs">
-                              <button
-                                onClick={() => setActiveDkDetailTab('about')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'about'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Landmark className="w-3.5 h-3.5" />
-                                <span>1. About & History</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('speciality')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'speciality'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Sparkles className="w-3.5 h-3.5" />
-                                <span>2. Speciality</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('contact')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'contact'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Phone className="w-3.5 h-3.5" />
-                                <span>3. Contact</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('timings')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'timings'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Clock className="w-3.5 h-3.5" />
-                                <span>4. Timings & Aarthi ({temple.timings?.length || 0})</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('events')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'events'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Calendar className="w-3.5 h-3.5" />
-                                <span>5. Events ({temple.events?.length || 0})</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('festivals')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'festivals'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Flame className="w-3.5 h-3.5" />
-                                <span>6. Festivals ({temple.festivals?.length || 0})</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('gallery')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'gallery'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <ImageIcon className="w-3.5 h-3.5" />
-                                <span>7. Gallery ({temple.gallery?.length || 0})</span>
-                              </button>
+
+                      {temples.length > 1 && (
+                        <div className="px-5 py-2.5 bg-[#141414] border-b border-[#2C2C2C] flex items-center gap-2 overflow-x-auto">
+                          <span className="text-xs font-semibold text-gray-400">Managing Temple:</span>
+                          {temples.map((t: any, idx: number) => (
+                            <button
+                              key={t.id}
+                              onClick={() => setSelectedDkTempleIndex(idx)}
+                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                                selectedDkTempleIndex === idx
+                                  ? 'bg-amber-600 text-white shadow-sm'
+                                  : 'bg-[#222] text-gray-300 hover:bg-[#2C2C2C]'
+                              }`}
+                            >
+                              🛕 {t.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="p-5 overflow-y-auto space-y-5">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Trustee Identity &amp; Contact</h4>
+                            <div className="space-y-2 text-xs">
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Full Name</span><span className="text-gray-100 font-medium">{selectedDkRecord.fullName || '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Phone</span><span className="text-gray-100 font-medium">{selectedDkRecord.phoneNumber || '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Email</span><span className="text-gray-100 font-medium break-all">{selectedDkRecord.email || '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">City / State</span><span className="text-gray-100 font-medium">{[selectedDkRecord.city, selectedDkRecord.state].filter(Boolean).join(', ') || '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Address</span><span className="text-gray-100 font-medium text-right">{selectedDkRecord.addressLine || '—'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Membership Role</span><span className="text-gray-100 font-medium">{selectedDkRecord.membershipRole || 'OWNER'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Membership Status</span><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">{selectedDkRecord.membershipStatus || 'APPROVED'}</span></div>
+                              <div className="flex justify-between gap-2"><span className="text-gray-500">Account Status</span><span className={selectedDkRecord.isSuspended ? 'text-red-400 font-semibold' : 'text-emerald-400 font-semibold'}>{selectedDkRecord.isSuspended ? 'Suspended' : 'Active'}</span></div>
+                            </div>
+                          </div>
+
+                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Governed Temple Details</h4>
+                            {!temple ? (
+                              <div className="py-8 text-center text-xs text-gray-500 italic">No Temple assigned to this Dharma Kartha yet.</div>
+                            ) : (
+                              <div className="space-y-2 text-xs">
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Temple Name</span><span className="text-gray-100 font-semibold text-right">{temple.name || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Local Name</span><span className="text-gray-100 font-medium text-right">{temple.alternateName || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Primary Deity</span><span className="text-gray-100 font-medium">{temple.primaryDeity || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Temple Status</span><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">{temple.status || 'PUBLISHED'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Location</span><span className="text-gray-100 font-medium">{[temple.city, temple.state].filter(Boolean).join(', ') || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Address</span><span className="text-gray-100 font-medium text-right">{[temple.addressLine, temple.pincode].filter(Boolean).join(' ') || '—'}</span></div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-4">
+                          <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Sacred Modules Added by Dharmakartha</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2 text-xs">
+                              <div className="font-bold text-gray-200 uppercase tracking-wide text-[11px]">
+                                ⏰ Temple Timings ({temple?.timings?.length || 0})
+                              </div>
+                              {!temple?.timings?.length ? (
+                                <p className="text-gray-500 italic">No timings added yet.</p>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {temple.timings.slice(0, 4).map((tm: any, idx: number) => (
+                                    <div key={tm.id || idx} className="flex justify-between gap-2 text-gray-300">
+                                      <span>{tm.sessionName || tm.title || 'Darshan'}</span>
+                                      <span className="text-gray-400">{[tm.startTime, tm.endTime].filter(Boolean).join(' - ') || '—'}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
 
-                            {/* Tab Panels */}
-                            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs text-gray-300">
-                              {/* TAB 1: ABOUT & HISTORY */}
-                              {activeDkDetailTab === 'about' && (
-                                <div className="space-y-5">
-                                  <div className="flex flex-col md:flex-row gap-5 items-start">
-                                    {temple.heroImageUrl && (
-                                      <img
-                                        src={temple.heroImageUrl}
-                                        alt={temple.name}
-                                        className="w-full md:w-56 h-36 object-cover rounded-xl border border-[#333] shrink-0"
-                                      />
-                                    )}
-                                    <div className="space-y-2 flex-1">
-                                      <div className="flex items-center gap-2">
-                                        <h3 className="text-lg font-bold text-gray-100">{temple.name}</h3>
-                                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                          {temple.status || 'PUBLISHED'}
-                                        </span>
-                                      </div>
-                                      {temple.alternateName && (
-                                        <p className="text-gray-400"><b>Alternate Name:</b> {temple.alternateName}</p>
-                                      )}
-                                      <p className="text-gray-300">
-                                        <b>Primary Deity:</b> <span className="text-amber-400 font-semibold">{temple.primaryDeity}</span> • 📍 {temple.city}, {temple.district ? `${temple.district}, ` : ''}{temple.state}
-                                      </p>
-                                      {temple.shortDescription && (
-                                        <p className="text-gray-400 italic bg-[#151515] p-3 rounded-lg border border-[#282828] leading-relaxed">
-                                          "{temple.shortDescription}"
-                                        </p>
-                                      )}
+                            <div className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2 text-xs">
+                              <div className="font-bold text-gray-200 uppercase tracking-wide text-[11px]">
+                                🪔 Festivals ({temple?.festivals?.length || 0})
+                              </div>
+                              {!temple?.festivals?.length ? (
+                                <p className="text-gray-500 italic">No festivals added yet.</p>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {temple.festivals.slice(0, 4).map((f: any, idx: number) => (
+                                    <div key={f.id || idx} className="flex justify-between gap-2 text-gray-300">
+                                      <span>{f.name || f.title || 'Festival'}</span>
+                                      <span className="text-gray-400">{f.startDate ? new Date(f.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'}</span>
                                     </div>
-                                  </div>
-
-                                  <div className="space-y-4 pt-2">
-                                    <div className="bg-[#161616] border border-[#282828] p-4 rounded-xl space-y-2">
-                                      <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                        <Landmark className="w-4 h-4 text-amber-400" />
-                                        <span>About the Holy Temple</span>
-                                      </h4>
-                                      <p className="text-gray-300 leading-relaxed text-xs">
-                                        {temple.about || 'No detailed description recorded in database.'}
-                                      </p>
-                                    </div>
-
-                                    <div className="bg-[#161616] border border-[#282828] p-4 rounded-xl space-y-2">
-                                      <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                        <Scroll className="w-4 h-4 text-amber-400" />
-                                        <span>Sacred History & Divine Origins</span>
-                                      </h4>
-                                      <p className="text-gray-300 leading-relaxed text-xs">
-                                        {temple.history || 'No sacred history recorded in database.'}
-                                      </p>
-                                    </div>
-                                  </div>
+                                  ))}
                                 </div>
                               )}
+                            </div>
 
-                              {/* TAB 2: SPECIALITY */}
-                              {activeDkDetailTab === 'speciality' && (
-                                <div className="space-y-4">
-                                  <div className="bg-[#161616] border border-[#282828] p-5 rounded-xl space-y-3">
-                                    <h4 className="font-bold text-amber-300 text-sm uppercase flex items-center gap-2">
-                                      <Sparkles className="w-4 h-4 text-amber-400" />
-                                      <span>Spiritual Speciality & Architectural Highlights</span>
-                                    </h4>
-                                    <p className="text-gray-200 leading-relaxed text-xs">
-                                      {temple.speciality || 'No speciality or architectural highlights recorded in database.'}
-                                    </p>
-                                  </div>
+                            <div className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2 text-xs">
+                              <div className="font-bold text-gray-200 uppercase tracking-wide text-[11px]">
+                                📅 Events ({temple?.events?.length || 0})
+                              </div>
+                              {!temple?.events?.length ? (
+                                <p className="text-gray-500 italic">No events added yet.</p>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {temple.events.slice(0, 4).map((ev: any, idx: number) => (
+                                    <div key={ev.id || idx} className="flex justify-between gap-2 text-gray-300">
+                                      <span>{ev.title || ev.name || 'Event'}</span>
+                                      <span className="text-gray-400">{ev.startDate ? new Date(ev.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'}</span>
+                                    </div>
+                                  ))}
                                 </div>
                               )}
+                            </div>
 
-                              {/* TAB 3: CONTACT INFORMATION */}
-                              {activeDkDetailTab === 'contact' && (
-                                <div className="space-y-4">
-                                  <div className="bg-[#161616] border border-[#282828] p-5 rounded-xl space-y-4">
-                                    <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                      <Phone className="w-4 h-4 text-amber-400" />
-                                      <span>Official Administrative Contact Details</span>
-                                    </h4>
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                      <div className="bg-[#1A1A1A] p-3.5 rounded-lg border border-[#2C2C2C]">
-                                        <span className="text-[10px] uppercase text-gray-500 font-bold block">Office Phone / Helpline</span>
-                                        <p className="text-gray-200 font-semibold text-xs mt-1">{temple.officePhone || 'N/A'}</p>
-                                      </div>
-                                      <div className="bg-[#1A1A1A] p-3.5 rounded-lg border border-[#2C2C2C]">
-                                        <span className="text-[10px] uppercase text-gray-500 font-bold block">Official Trust Email</span>
-                                        <p className="text-gray-200 font-semibold text-xs mt-1">{temple.officialEmail || 'N/A'}</p>
-                                      </div>
-                                      <div className="bg-[#1A1A1A] p-3.5 rounded-lg border border-[#2C2C2C]">
-                                        <span className="text-[10px] uppercase text-gray-500 font-bold block">Official Website</span>
-                                        {temple.officialWebsite ? (
-                                          <a href={temple.officialWebsite} target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline flex items-center gap-1 text-xs mt-1">
-                                            <span>{temple.officialWebsite}</span>
-                                            <ExternalLink className="w-3 h-3" />
-                                          </a>
-                                        ) : (
-                                          <p className="text-gray-500 text-xs mt-1">N/A</p>
-                                        )}
-                                      </div>
-                                      <div className="bg-[#1A1A1A] p-3.5 rounded-lg border border-[#2C2C2C]">
-                                        <span className="text-[10px] uppercase text-gray-500 font-bold block">Google Maps Coordinates</span>
-                                        {temple.mapsUrl ? (
-                                          <a href={temple.mapsUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:underline flex items-center gap-1 text-xs mt-1">
-                                            <span>Open Location in Google Maps</span>
-                                            <ExternalLink className="w-3 h-3" />
-                                          </a>
-                                        ) : (
-                                          <p className="text-gray-500 text-xs mt-1">Lat: {temple.latitude || 'N/A'} • Long: {temple.longitude || 'N/A'}</p>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    <div className="bg-[#1A1A1A] p-4 rounded-lg border border-[#2C2C2C] space-y-1">
-                                      <span className="text-[10px] uppercase text-gray-500 font-bold block">Full Temple Address</span>
-                                      <p className="text-gray-200 leading-relaxed">
-                                        {temple.address || `${temple.city}, ${temple.state}`}, Pin: {temple.pincode || 'N/A'}
-                                      </p>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
-
-                              {/* TAB 4: TIMINGS & AARTHI */}
-                              {activeDkDetailTab === 'timings' && (
-                                <div className="space-y-4">
-                                  <div className="flex items-center justify-between">
-                                    <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                      <Clock className="w-4 h-4 text-amber-400" />
-                                      <span>Sacred Daily Timings & Aarthi Schedule ({temple.timings?.length || 0})</span>
-                                    </h4>
-                                  </div>
-
-                                  {(!temple.timings || temple.timings.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <Clock className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No daily timings or aarthi schedule configured in database for this temple.</p>
-                                    </div>
-                                  ) : (
-                                    <div className="divide-y divide-[#282828] border border-[#282828] rounded-xl overflow-hidden bg-[#161616]">
-                                      {temple.timings.map((tm: any, i: number) => (
-                                        <div key={tm.id || i} className="p-3.5 flex items-start justify-between gap-4 hover:bg-[#1A1A1A] transition">
-                                          <div className="space-y-1">
-                                            <p className="font-bold text-gray-100 flex items-center gap-2">
-                                              <span>{tm.title}</span>
-                                              <span className="text-amber-400 font-mono text-[11px] font-semibold">({tm.timeWindow})</span>
-                                            </p>
-                                            {tm.description && (
-                                              <p className="text-gray-400 text-[11px]">{tm.description}</p>
-                                            )}
-                                          </div>
-                                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-                                            ACTIVE
-                                          </span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* TAB 5: TEMPLE EVENTS */}
-                              {activeDkDetailTab === 'events' && (
-                                <div className="space-y-4">
-                                  <div className="flex items-center justify-between">
-                                    <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                      <Calendar className="w-4 h-4 text-amber-400" />
-                                      <span>Temple Events & Seva Programmes ({temple.events?.length || 0})</span>
-                                    </h4>
-                                  </div>
-
-                                  {(!temple.events || temple.events.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <Calendar className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No events registered in database for this temple.</p>
-                                    </div>
-                                  ) : (
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                      {temple.events.map((evt: any) => (
-                                        <div key={evt.id} className="bg-[#161616] border border-[#282828] p-4 rounded-xl space-y-2">
-                                          <div className="flex items-start justify-between gap-2">
-                                            <h5 className="font-bold text-gray-100 text-xs">{evt.title}</h5>
-                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                              {evt.category || 'PROGRAMME'}
-                                            </span>
-                                          </div>
-                                          <p className="text-gray-400 text-[11px]">
-                                            📅 {evt.startDate ? new Date(evt.startDate).toLocaleDateString() : 'Active Date'}
-                                            {evt.timeWindow && ` • ⏰ ${evt.timeWindow}`}
-                                          </p>
-                                          {evt.description && (
-                                            <p className="text-gray-300 text-[11px] leading-relaxed">{evt.description}</p>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* TAB 6: FESTIVALS */}
-                              {activeDkDetailTab === 'festivals' && (
-                                <div className="space-y-4">
-                                  <div className="flex items-center justify-between">
-                                    <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                      <Flame className="w-4 h-4 text-amber-400" />
-                                      <span>Sacred Festivals & Mahotsavams ({temple.festivals?.length || 0})</span>
-                                    </h4>
-                                  </div>
-
-                                  {(!temple.festivals || temple.festivals.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <Flame className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No festivals registered in database for this temple.</p>
-                                    </div>
-                                  ) : (
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                      {temple.festivals.map((fest: any) => (
-                                        <div key={fest.id} className="bg-[#161616] border border-[#282828] p-4 rounded-xl space-y-2">
-                                          <div className="flex items-start justify-between gap-2">
-                                            <h5 className="font-bold text-gray-100 text-xs">{fest.name}</h5>
-                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-                                              {fest.category || 'FESTIVAL'}
-                                            </span>
-                                          </div>
-                                          <p className="text-gray-400 text-[11px]">
-                                            🪔 {fest.period || (fest.startDate ? new Date(fest.startDate).toLocaleDateString() : 'Annual')}
-                                          </p>
-                                          {fest.description && (
-                                            <p className="text-gray-300 text-[11px] leading-relaxed">{fest.description}</p>
-                                          )}
-                                          {fest.specialPoojaInfo && (
-                                            <p className="text-amber-400/90 text-[10px] italic border-t border-[#252525] pt-1">
-                                              ✦ Special Ritual: {fest.specialPoojaInfo}
-                                            </p>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* TAB 7: GALLERY */}
-                              {activeDkDetailTab === 'gallery' && (
-                                <div className="space-y-4">
-                                  <div className="flex items-center justify-between">
-                                    <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
-                                      <ImageIcon className="w-4 h-4 text-amber-400" />
-                                      <span>Sanctum Media & Sacred Gallery ({temple.gallery?.length || 0})</span>
-                                    </h4>
-                                  </div>
-
-                                  {(!temple.gallery || temple.gallery.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <ImageIcon className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No sanctum gallery photos or media uploaded in database for this temple.</p>
-                                    </div>
-                                  ) : (
-                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                      {temple.gallery.map((media: any) => (
-                                        <div key={media.id} className="bg-[#161616] border border-[#282828] rounded-xl overflow-hidden group">
-                                          <div className="aspect-video bg-[#111] overflow-hidden">
-                                            <img
-                                              src={media.mediaUrl}
-                                              alt={media.title || 'Sanctum photo'}
-                                              className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                                              onError={(e: any) => { e.target.src = '/images/temple-hero.jpg'; }}
-                                            />
-                                          </div>
-                                          <div className="p-2.5 space-y-1">
-                                            <p className="font-bold text-gray-200 text-xs truncate">{media.title || 'Sanctum Photo'}</p>
-                                            {media.caption && (
-                                              <p className="text-gray-400 text-[10px] truncate">{media.caption}</p>
-                                            )}
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
+                            <div className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2 text-xs">
+                              <div className="font-bold text-gray-200 uppercase tracking-wide text-[11px]">
+                                🖼️ Temple Gallery / Media ({temple?.gallery?.length || 0})
+                              </div>
+                              {!temple?.gallery?.length ? (
+                                <p className="text-gray-500 italic">No media uploaded yet.</p>
+                              ) : (
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {temple.gallery.slice(0, 4).map((g: any, idx: number) => (
+                                    <img
+                                      key={g.id || idx}
+                                      src={g.mediaUrl?.startsWith('http') ? g.mediaUrl : '/images/ayyappa-icon.jpg'}
+                                      alt={g.title || 'Temple media'}
+                                      className="w-12 h-12 rounded-lg object-cover border border-[#333]"
+                                    />
+                                  ))}
+                                  {temple.gallery.length > 4 && (
+                                    <span className="w-12 h-12 rounded-lg bg-[#252525] border border-[#333] flex items-center justify-center text-[11px] font-semibold text-gray-300">
+                                      +{temple.gallery.length - 4}
+                                    </span>
                                   )}
                                 </div>
                               )}
                             </div>
                           </div>
-                        );
-                      })()
-                    )}
-
-                    {/* Modal Bottom Footer */}
-                    <div className="p-4 border-t border-[#2C2C2C] bg-[#171717] flex items-center justify-between">
-                      <span className="text-[11px] text-gray-400 flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Saranam Ayyappa Master Trustee Records • Pure Dynamic Database Synchronization</span>
-                      </span>
-                      <button
-                        onClick={() => setSelectedDkRecord(null)}
-                        className="px-4 py-1.5 bg-[#252525] hover:bg-[#333] text-gray-200 text-xs font-semibold rounded-lg transition"
-                      >
-                        Close Record
-                      </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
@@ -11795,16 +11641,6 @@ export default function EnterpriseSuperAdminDashboard() {
                   <span>Rotate Password (Bcrypt Salt 12)</span>
                 </h2>
                 <form onSubmit={handleChangePassword} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-gray-300 uppercase mb-1">Current Password</label>
-                    <input
-                      type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      required
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
                   <div>
                     <label className="block font-semibold text-gray-300 uppercase mb-1">New Password</label>
                     <input
