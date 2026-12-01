@@ -979,8 +979,8 @@ export default function EnterpriseSuperAdminDashboard() {
     officePhone: '',
     officialEmail: '',
     officialWebsite: '',
-    morningTimings: '03:00 AM â€“ 01:00 PM',
-    eveningTimings: '03:00 PM â€“ 11:00 PM',
+    morningTimings: '03:00 AM – 01:00 PM',
+    eveningTimings: '03:00 PM – 11:00 PM',
     phone: '',
     email: '',
     website: '',
@@ -2312,7 +2312,7 @@ export default function EnterpriseSuperAdminDashboard() {
   };
 
   const handlePermanentDeleteUser = async (userId: number, userName?: string) => {
-    if (!window.confirm(`âš ï¸ PERMANENT PURGE WARNING!\n\nAre you sure you want to PERMANENTLY delete devotee #${userId} (${userName || 'User'}) from the database?\n\nThis will permanently purge their profile, bookmarks, and preferences. THIS ACTION CANNOT BE UNDONE!`)) {
+    if (!window.confirm(`⚠️ PERMANENT PURGE WARNING!\n\nAre you sure you want to PERMANENTLY delete devotee #${userId} (${userName || 'User'}) from the database?\n\nThis will permanently purge their profile, bookmarks, and preferences. THIS ACTION CANNOT BE UNDONE!`)) {
       return;
     }
     setActionLoadingId(userId);
@@ -2466,8 +2466,8 @@ export default function EnterpriseSuperAdminDashboard() {
       officePhone: '',
       officialEmail: '',
       officialWebsite: '',
-      morningTimings: '03:00 AM â€“ 01:00 PM',
-      eveningTimings: '03:00 PM â€“ 11:00 PM',
+      morningTimings: '03:00 AM – 01:00 PM',
+      eveningTimings: '03:00 PM – 11:00 PM',
       phone: '',
       email: '',
       website: '',
@@ -2514,8 +2514,8 @@ export default function EnterpriseSuperAdminDashboard() {
       officePhone: contact.phone || temple.officePhone || '',
       officialEmail: contact.email || temple.officialEmail || '',
       officialWebsite: contact.website || temple.officialWebsite || '',
-      morningTimings: timings.morning || '03:00 AM â€“ 01:00 PM',
-      eveningTimings: timings.evening || '03:00 PM â€“ 11:00 PM',
+      morningTimings: timings.morning || '03:00 AM – 01:00 PM',
+      eveningTimings: timings.evening || '03:00 PM – 11:00 PM',
       phone: contact.phone || temple.officePhone || '',
       email: contact.email || temple.officialEmail || '',
       website: contact.website || temple.officialWebsite || '',
@@ -3774,40 +3774,40 @@ export default function EnterpriseSuperAdminDashboard() {
   };
 
   const NATIVE_LANGUAGE_MAP: Record<string, { native: string; code?: string }> = {
-    te: { native: 'à°¤à±†à°²à±à°—à±', code: 'te' },
-    kn: { native: 'à²•à²¨à³à²¨à²¡', code: 'kn' },
-    ta: { native: 'à®¤à®®à®¿à®´à¯', code: 'ta' },
-    ml: { native: 'à´®à´²à´¯à´¾à´³à´‚', code: 'ml' },
-    hi: { native: 'à¤¹à¤¿à¤¨à¥à¤¦à¥€', code: 'hi' },
-    sa: { native: 'à¤¸à¤‚à¤¸à¥à¤•à¥ƒà¤¤à¤®à¥', code: 'sa' },
-    mr: { native: 'à¤®à¤°à¤¾à¤ à¥€', code: 'mr' },
-    gu: { native: 'àª—à«àªœàª°àª¾àª¤à«€', code: 'gu' },
-    bn: { native: 'à¦¬à¦¾à¦‚à¦²à¦¾', code: 'bn' },
-    pa: { native: 'à¨ªà©°à¨œà¨¾à¨¬à©€', code: 'pa' },
-    or: { native: 'à¬“à¬¡à¬¼à¬¿à¬†', code: 'or' },
-    as: { native: 'à¦…à¦¸à¦®à§€à¦¯à¦¼à¦¾', code: 'as' },
-    ur: { native: 'Ø§Ø±Ø¯Ùˆ', code: 'ur' },
+    te: { native: 'తెలుగు', code: 'te' },
+    kn: { native: 'ಕನ್ನಡ', code: 'kn' },
+    ta: { native: 'தமிழ்', code: 'ta' },
+    ml: { native: 'മലയാളം', code: 'ml' },
+    hi: { native: 'हिन्दी', code: 'hi' },
+    sa: { native: 'संस्कृतम्', code: 'sa' },
+    mr: { native: 'मराठी', code: 'mr' },
+    gu: { native: 'ગુજરાતી', code: 'gu' },
+    bn: { native: 'বাংলা', code: 'bn' },
+    pa: { native: 'ਪੰਜਾਬੀ', code: 'pa' },
+    or: { native: 'ଓଡ଼ିଆ', code: 'or' },
+    as: { native: 'অসমীয়া', code: 'as' },
+    ur: { native: 'اردو', code: 'ur' },
     en: { native: 'English', code: 'en' },
-    es: { native: 'EspaÃ±ol', code: 'es' },
-    fr: { native: 'FranÃ§ais', code: 'fr' },
+    es: { native: 'Español', code: 'es' },
+    fr: { native: 'Français', code: 'fr' },
     de: { native: 'Deutsch', code: 'de' },
-    telugu: { native: 'à°¤à±†à°²à±à°—à±', code: 'te' },
-    kannada: { native: 'à²•à²¨à³à²¨à²¡', code: 'kn' },
-    tamil: { native: 'à®¤à®®à®¿à®´à¯', code: 'ta' },
-    malayalam: { native: 'à´®à´²à´¯à´¾à´³à´‚', code: 'ml' },
-    hindi: { native: 'à¤¹à¤¿à¤¨à¥à¤¦à¥€', code: 'hi' },
-    sanskrit: { native: 'à¤¸à¤‚à¤¸à¥à¤•à¥ƒà¤¤à¤®à¥', code: 'sa' },
-    marathi: { native: 'à¤®à¤°à¤¾à¤ à¥€', code: 'mr' },
-    gujarati: { native: 'àª—à«àªœàª°àª¾àª¤à«€', code: 'gu' },
-    bengali: { native: 'à¦¬à¦¾à¦‚à¦²à¦¾', code: 'bn' },
-    punjabi: { native: 'à¨ªà©°à¨œà¨¾à¨¬à©€', code: 'pa' },
-    odia: { native: 'à¬“à¬¡à¬¼à¬¿à¬†', code: 'or' },
-    oriya: { native: 'à¬“à¬¡à¬¼à¬¿à¬†', code: 'or' },
-    assamese: { native: 'à¦…à¦¸à¦®à§€à¦¯à¦¼à¦¾', code: 'as' },
-    urdu: { native: 'Ø§Ø±Ø¯Ùˆ', code: 'ur' },
+    telugu: { native: 'తెలుగు', code: 'te' },
+    kannada: { native: 'ಕನ್ನಡ', code: 'kn' },
+    tamil: { native: 'தமிழ்', code: 'ta' },
+    malayalam: { native: 'മലയാളം', code: 'ml' },
+    hindi: { native: 'हिन्दी', code: 'hi' },
+    sanskrit: { native: 'संस्कृतम्', code: 'sa' },
+    marathi: { native: 'मराठी', code: 'mr' },
+    gujarati: { native: 'ગુજરાતી', code: 'gu' },
+    bengali: { native: 'বাংলা', code: 'bn' },
+    punjabi: { native: 'ਪੰਜਾਬੀ', code: 'pa' },
+    odia: { native: 'ଓଡ଼ିଆ', code: 'or' },
+    oriya: { native: 'ଓଡ଼ିଆ', code: 'or' },
+    assamese: { native: 'অসমীয়া', code: 'as' },
+    urdu: { native: 'اردو', code: 'ur' },
     english: { native: 'English', code: 'en' },
-    spanish: { native: 'EspaÃ±ol', code: 'es' },
-    french: { native: 'FranÃ§ais', code: 'fr' },
+    spanish: { native: 'Español', code: 'es' },
+    french: { native: 'Français', code: 'fr' },
     german: { native: 'Deutsch', code: 'de' },
   };
 
@@ -4571,8 +4571,7 @@ export default function EnterpriseSuperAdminDashboard() {
             onError={(e: any) => {
               e.currentTarget.style.display = 'none';
               if (e.currentTarget.parentElement) {
-                e.currentTarget.parentElement.innerHTML = '<span style="font-size: 54px;">ðŸ•‰ï¸</span>';
-                e.currentTarget.parentElement.innerHTML = '<span style="font-size: 54px;">Ã°Å¸â€¢â€°Ã¯Â¸Â</span>';
+                e.currentTarget.parentElement.innerHTML = '<span style="font-size: 54px;">🕉️</span>';
               }
             }}
           />
@@ -4608,8 +4607,7 @@ export default function EnterpriseSuperAdminDashboard() {
         {/* Top Header Bar */}
         <header className="w-full max-w-5xl flex items-center justify-between py-2 px-1 text-xs z-10">
           <div className="flex items-center gap-2">
-            <span className="text-base">ðŸª”</span>
-            <span className="text-base">Ã°Å¸Âªâ€</span>
+            <span className="text-base">🪔</span>
             <span className="font-serif font-bold text-[#FFB300] tracking-widest text-[11px] sm:text-xs uppercase">
               Thathwamasi
             </span>
@@ -4645,8 +4643,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
               <div>
                 <p className="text-[11px] font-semibold text-[#FDE68A] tracking-[0.25em] uppercase font-serif">
-                  Å›rÄ« hariharasutÄya namaá¸¥
-                  Ã…â€ºrÃ„Â« hariharasutÃ„Âya namaÃ¡Â¸Â¥
+                  śrī hariharasutāya namaḥ
                 </p>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#FFF59D] via-[#FFB300] to-[#FFA000] tracking-wide uppercase mt-1">
                   Saranam Ayyappa
@@ -4796,8 +4793,7 @@ export default function EnterpriseSuperAdminDashboard() {
         {/* Bottom Devotional Footer */}
         <footer className="w-full max-w-5xl py-3 text-center text-[11px] text-gray-400 z-10 flex flex-col sm:flex-row items-center justify-center gap-2 border-t border-[#16422F]/40 mt-4">
           <p className="text-gray-400 font-medium">
-            Â© 2026 Saranam Ayyappa Devotional Trust. All Rights Reserved.
-            Ã‚Â© 2026 Saranam Ayyappa Devotional Trust. All Rights Reserved.
+            © 2026 Saranam Ayyappa Devotional Trust. All Rights Reserved.
           </p>
         </footer>
       </div>
@@ -5039,20 +5035,13 @@ export default function EnterpriseSuperAdminDashboard() {
   const currentHeaderTitle = (() => {
     if (activeTab === 'dashboard') return 'Dashboard';
     if (activeTab === 'cms') return 'Website / App CMS Management';
-    if (activeTab === 'users') return `User Management â€” ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : 'Devotees'}`;
-    if (activeTab === 'devotional_services') return 'Categories â€” Devotional Services (4)';
-    if (activeTab === 'subcategories') return `Categories â€” Devotional Subcategories (${stats?.activeSubcategories ?? (subTotalCount || subcategories.length || 134)})`;
-    if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) return `Categories â€” Sacred Temples (${templesList.length})`;
-    if (activeTab === 'categories') return `Categories â€” ${selectedCategorySubtitle.toUpperCase()}`;
-    if (activeTab === 'content') return `Spiritual Management Vidhanam â€” ${selectedVidhanamSubtitle === 'gods' ? 'Gods & Goddesses' : selectedVidhanamSubtitle === 'slokas' ? 'Slokas' : selectedVidhanamSubtitle === 'astothrams' ? 'Astothrams' : 'Stotras'}`;
-    if (activeTab === 'audio') return `Spiritual Music â€” ${selectedMusicSubtitle.toUpperCase()}`;
-    if (activeTab === 'users') return `User Management Ã¢â‚¬â€ ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : 'Devotees'}`;
-    if (activeTab === 'devotional_services') return 'Categories Ã¢â‚¬â€ Devotional Services (4)';
-    if (activeTab === 'subcategories') return `Categories Ã¢â‚¬â€ Devotional Subcategories (${stats?.activeSubcategories ?? (subTotalCount || subcategories.length || 134)})`;
-    if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) return `Categories Ã¢â‚¬â€ Sacred Temples (${templesList.length})`;
-    if (activeTab === 'categories') return `Categories Ã¢â‚¬â€ ${selectedCategorySubtitle.toUpperCase()}`;
-    if (activeTab === 'content') return `Spiritual Management Vidhanam Ã¢â‚¬â€ ${selectedVidhanamSubtitle === 'gods' ? 'Gods & Goddesses' : selectedVidhanamSubtitle === 'slokas' ? 'Slokas' : selectedVidhanamSubtitle === 'astothrams' ? 'Astothrams' : 'Stotras'}`;
-    if (activeTab === 'audio') return `Spiritual Music Ã¢â‚¬â€ ${selectedMusicSubtitle.toUpperCase()}`;
+    if (activeTab === 'users') return `User Management — ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : 'Devotees'}`;
+    if (activeTab === 'devotional_services') return 'Categories — Devotional Services (4)';
+    if (activeTab === 'subcategories') return `Categories — Devotional Subcategories (${stats?.activeSubcategories ?? (subTotalCount || subcategories.length || 134)})`;
+    if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) return `Categories — Sacred Temples (${templesList.length})`;
+    if (activeTab === 'categories') return `Categories — ${selectedCategorySubtitle.toUpperCase()}`;
+    if (activeTab === 'content') return `Spiritual Management Vidhanam — ${selectedVidhanamSubtitle === 'gods' ? 'Gods & Goddesses' : selectedVidhanamSubtitle === 'slokas' ? 'Slokas' : selectedVidhanamSubtitle === 'astothrams' ? 'Astothrams' : 'Stotras'}`;
+    if (activeTab === 'audio') return `Spiritual Music — ${selectedMusicSubtitle.toUpperCase()}`;
     if (activeTab === 'soft_deleted_users') return 'Soft Deleted Users Archive';
     if (activeTab === 'panchangam') return 'Live Vedic Astronomical Panchangam';
     if (activeTab === 'festivals') return `Sabarimala & Temple Festivals Management (${festivals.length})`;
@@ -5063,8 +5052,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (activeTab === 'temple_types') return `Temple Types & Sanctum Categories (${templeTypes.length} Types)`;
     if (activeTab === 'latest_updates') return 'Latest Updates & Flash Broadcasts';
     if (activeTab === 'tickets') return `Devotee Support & Inquiries Helpdesk (${ticketStats.total} Tickets)`;
-    if (activeTab === 'settings') return 'Settings â€” Branding, Colors, Logo & Identity';
-    if (activeTab === 'settings') return 'Settings Ã¢â‚¬â€ Branding, Colors, Logo & Identity';
+    if (activeTab === 'settings') return 'Settings — Branding, Colors, Logo & Identity';
     if (activeTab === 'audit') return 'Security Audit Trail';
     return 'Super Admin Console';
   })();
@@ -5131,7 +5119,7 @@ export default function EnterpriseSuperAdminDashboard() {
             <img
               suppressHydrationWarning
               src={resolveLogoDisplayUrl(appLogoUrl)}
-              alt="Saranam Ayyappa â€” Thathwamasi"
+              alt="Saranam Ayyappa — Thathwamasi"
               className="w-full max-h-24 object-contain rounded-xl shadow-lg border border-[var(--admin-gold)]/40 hover:border-[var(--admin-gold)] transition"
               onError={(e: any) => { console.warn('Sidebar logo load error:', e.target.src); }}
             />
@@ -5180,7 +5168,7 @@ export default function EnterpriseSuperAdminDashboard() {
                               <span className="truncate">{sub.label}</span>
                             </div>
                             {sub.isActive && (
-                              <span className="text-[10px] text-[#FFB300] font-bold">â—</span>
+                              <span className="w-2 h-2 rounded-full bg-[#FFB300] shadow-[0_0_6px_#FFB300] flex-shrink-0" />
                             )}
                           </button>
                         ))}
@@ -5255,8 +5243,7 @@ export default function EnterpriseSuperAdminDashboard() {
                 title="Log out securely"
                 className="p-1.5 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition flex items-center justify-center flex-shrink-0 text-sm font-semibold"
               >
-                <span className="text-base text-gray-400 hover:text-red-400 transition font-bold leading-none">â†’</span>
-                <span className="text-base text-gray-400 hover:text-red-400 transition font-bold leading-none">Ã¢â€ â€™</span>
+                <LogOut className="w-4 h-4 text-gray-400 hover:text-red-400 transition" />
               </button>
             </div>
           </div>
@@ -5413,8 +5400,7 @@ export default function EnterpriseSuperAdminDashboard() {
                         }}
                         className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-200 text-xs"
                       >
-                        âœ•
-                        Ã¢Å“â€¢
+                        ✕
                       </button>
                     )}
                   </div>
@@ -6166,16 +6152,11 @@ export default function EnterpriseSuperAdminDashboard() {
                       className="bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-emerald-400 focus:outline-none focus:border-[#FFB300]"
                     >
                       <option value="en">English (English)</option>
-                      <option value="te">Telugu (à°¤à±†à°²à±à°—à±)</option>
-                      <option value="kn">Kannada (à²•à²¨à³à²¨à²¡)</option>
-                      <option value="ta">Tamil (à®¤à®®à®¿à®´à¯)</option>
-                      <option value="ml">Malayalam (à´®à´²à´¯à´¾à´³à´‚)</option>
-                      <option value="hi">Hindi (à¤¹à¤¿à¤¨à¥à¤¦à¥€)</option>
-                      <option value="te">Telugu (Ã Â°Â¤Ã Â±â€ Ã Â°Â²Ã Â±ÂÃ Â°â€”Ã Â±Â)</option>
-                      <option value="kn">Kannada (Ã Â²â€¢Ã Â²Â¨Ã Â³ÂÃ Â²Â¨Ã Â²Â¡)</option>
-                      <option value="ta">Tamil (Ã Â®Â¤Ã Â®Â®Ã Â®Â¿Ã Â®Â´Ã Â¯Â)</option>
-                      <option value="ml">Malayalam (Ã Â´Â®Ã Â´Â²Ã Â´Â¯Ã Â´Â¾Ã Â´Â³Ã Â´â€š)</option>
-                      <option value="hi">Hindi (Ã Â¤Â¹Ã Â¤Â¿Ã Â¤Â¨Ã Â¥ÂÃ Â¤Â¦Ã Â¥â‚¬)</option>
+                      <option value="te">Telugu (తెలుగు)</option>
+                      <option value="kn">Kannada (ಕನ್ನಡ)</option>
+                      <option value="ta">Tamil (தமிழ்)</option>
+                      <option value="ml">Malayalam (മലയാളം)</option>
+                      <option value="hi">Hindi (हिन्दी)</option>
                     </select>
                   </div>
 
@@ -6275,8 +6256,7 @@ export default function EnterpriseSuperAdminDashboard() {
                             </td>
                             <td className="py-3 px-4">
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-950/80 text-amber-300 border border-amber-800/40">
-                                <span>ðŸ•‰ï¸</span>
-                                <span>Ã°Å¸â€¢â€°Ã¯Â¸Â</span>
+                                <span>🕉️</span>
                                 <span>{t.deityName || t.deityId || 'Lord Ayyappa'}</span>
                               </span>
                             </td>
@@ -6403,9 +6383,9 @@ export default function EnterpriseSuperAdminDashboard() {
                   </h3>
                   <p className="text-xs text-emerald-400/80">
                     {viewDetail.isType
-                      ? `Type DB Record #${viewDetail.id} â€” Linked to Subcategory`
+                      ? `Type DB Record #${viewDetail.id} — Linked to Subcategory`
                       : viewDetail.isSubcategory || viewDetail.parentId
-                        ? `Subcategory Record #${viewDetail.id} â€” Live Sanctum Worship Flow`
+                        ? `Subcategory Record #${viewDetail.id} — Live Sanctum Worship Flow`
                         : `Master Category Record #${viewDetail.id}`}
                   </p>
                 </div>
