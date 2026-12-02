@@ -612,6 +612,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const [isCustomDeityCategory, setIsCustomDeityCategory] = useState<boolean>(false);
   const [isCustomDeityType, setIsCustomDeityType] = useState<boolean>(false);
   const [selectedDeityIds, setSelectedDeityIds] = useState<string[]>([]);
+  const [expandedDeityServices, setExpandedDeityServices] = useState<Record<string, boolean>>({});
 
   const loadDeities = useCallback(async (
     lang?: string,
@@ -2775,6 +2776,7 @@ export default function EnterpriseSuperAdminDashboard() {
       loadDharmaKarthas();
     } else if (activeTab === 'gods') {
       loadDeities();
+      loadCategoryServices(1, '', 'all', 100, selectedLang);
     } else if (activeTab === 'temple_types') {
       loadTempleTypes();
     } else if (activeTab === 'tickets') {
@@ -5367,552 +5369,552 @@ export default function EnterpriseSuperAdminDashboard() {
             <div className="space-y-6">
               {!isServiceEditModalOpen && (
                 <>
-              {/* Header Card */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 shadow-xl">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <FolderTree className="w-5 h-5 text-orange-400" />
-                      <span>Devotional Services Management (8 Categories)</span>
-                    </h2>
-                    <p className="text-xs text-gray-400 mt-1 max-w-2xl leading-relaxed">
-                      Authoritative devotional services and sacred categories dynamically fetched from MySQL DB via API (<code className="text-amber-400">/api/v1/categories/services</code>). Images apply universally to all languages.
-                    </p>
-                  </div>
+                  {/* Header Card */}
+                  <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 shadow-xl">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                      <div>
+                        <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                          <FolderTree className="w-5 h-5 text-orange-400" />
+                          <span>Devotional Services Management (8 Categories)</span>
+                        </h2>
+                        <p className="text-xs text-gray-400 mt-1 max-w-2xl leading-relaxed">
+                          Authoritative devotional services and sacred categories dynamically fetched from MySQL DB via API (<code className="text-amber-400">/api/v1/categories/services</code>). Images apply universally to all languages.
+                        </p>
+                      </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    {/* 5-Language Dropdown & Selector */}
-                    <div className="flex items-center gap-2 bg-[#141414] border border-[#2C2C2C] rounded-lg px-2.5 py-1">
-                      <Globe className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="text-[11px] text-gray-400 font-medium">Language:</span>
-                      <select
-                        value={selectedLang}
-                        onChange={(e) => {
-                          const langCode = e.target.value;
-                          setSelectedLang(langCode);
-                          loadParentLookup(langCode);
-                          loadCategoryServices(1, serviceSearch, serviceStatusFilter, serviceLimit, langCode);
-                        }}
-                        className="bg-transparent text-xs font-semibold text-amber-400 focus:outline-none cursor-pointer pr-1"
-                      >
-                        <option value="te" className="bg-[#1E1E1E] text-gray-200">Telugu (తెలుగు)</option>
-                        <option value="kn" className="bg-[#1E1E1E] text-gray-200">Kannada (ಕನ್ನಡ)</option>
-                        <option value="ta" className="bg-[#1E1E1E] text-gray-200">Tamil (தமிழ்)</option>
-                        <option value="hi" className="bg-[#1E1E1E] text-gray-200">Hindi (हिन्दी)</option>
-                        <option value="en" className="bg-[#1E1E1E] text-gray-200">English</option>
-                      </select>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {/* 5-Language Dropdown & Selector */}
+                        <div className="flex items-center gap-2 bg-[#141414] border border-[#2C2C2C] rounded-lg px-2.5 py-1">
+                          <Globe className="w-3.5 h-3.5 text-amber-400" />
+                          <span className="text-[11px] text-gray-400 font-medium">Language:</span>
+                          <select
+                            value={selectedLang}
+                            onChange={(e) => {
+                              const langCode = e.target.value;
+                              setSelectedLang(langCode);
+                              loadParentLookup(langCode);
+                              loadCategoryServices(1, serviceSearch, serviceStatusFilter, serviceLimit, langCode);
+                            }}
+                            className="bg-transparent text-xs font-semibold text-amber-400 focus:outline-none cursor-pointer pr-1"
+                          >
+                            <option value="te" className="bg-[#1E1E1E] text-gray-200">Telugu (తెలుగు)</option>
+                            <option value="kn" className="bg-[#1E1E1E] text-gray-200">Kannada (ಕನ್ನಡ)</option>
+                            <option value="ta" className="bg-[#1E1E1E] text-gray-200">Tamil (தமிழ்)</option>
+                            <option value="hi" className="bg-[#1E1E1E] text-gray-200">Hindi (हिन्दी)</option>
+                            <option value="en" className="bg-[#1E1E1E] text-gray-200">English</option>
+                          </select>
+                        </div>
+
+                        <button
+                          onClick={handleOpenCreateService}
+                          className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Devotional Service</span>
+                        </button>
+                      </div>
                     </div>
 
-                    <button
-                      onClick={handleOpenCreateService}
-                      className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Devotional Service</span>
-                    </button>
-                  </div>
-                </div>
+                    {/* Search Bar & Server-Side Filters */}
+                    <div className="mt-5 pt-4 border-t border-[#2C2C2C] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+                      <div className="relative flex-1 max-w-md">
+                        <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
+                        <input
+                          type="text"
+                          placeholder="Search services server-side by title, subtitle, or route..."
+                          value={serviceSearch}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setServiceSearch(val);
+                            loadCategoryServices(1, val, serviceStatusFilter, serviceLimit);
+                          }}
+                          className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg pl-9 pr-8 py-2 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
+                        />
+                        {serviceSearch && (
+                          <button
+                            onClick={() => {
+                              setServiceSearch('');
+                              loadCategoryServices(1, '', serviceStatusFilter, serviceLimit);
+                            }}
+                            className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-200 text-xs"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
 
-                {/* Search Bar & Server-Side Filters */}
-                <div className="mt-5 pt-4 border-t border-[#2C2C2C] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-                  <div className="relative flex-1 max-w-md">
-                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
-                    <input
-                      type="text"
-                      placeholder="Search services server-side by title, subtitle, or route..."
-                      value={serviceSearch}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setServiceSearch(val);
-                        loadCategoryServices(1, val, serviceStatusFilter, serviceLimit);
-                      }}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg pl-9 pr-8 py-2 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
-                    />
-                    {serviceSearch && (
-                      <button
-                        onClick={() => {
-                          setServiceSearch('');
-                          loadCategoryServices(1, '', serviceStatusFilter, serviceLimit);
-                        }}
-                        className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-200 text-xs"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Server-Side Status Filter */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400 font-medium">Status:</span>
-                    <div className="flex items-center bg-[#141414] border border-[#2C2C2C] rounded-lg p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServiceStatusFilter('all');
-                          loadCategoryServices(1, serviceSearch, 'all', serviceLimit);
-                        }}
-                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'all'
-                          ? 'bg-[#FFB300] text-black shadow'
-                          : 'text-gray-400 hover:text-gray-200'
-                          }`}
-                      >
-                        All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServiceStatusFilter('active');
-                          loadCategoryServices(1, serviceSearch, 'active', serviceLimit);
-                        }}
-                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'active'
-                          ? 'bg-emerald-600 text-white shadow'
-                          : 'text-gray-400 hover:text-gray-200'
-                          }`}
-                      >
-                        Active
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServiceStatusFilter('coming_soon');
-                          loadCategoryServices(1, serviceSearch, 'coming_soon', serviceLimit);
-                        }}
-                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'coming_soon'
-                          ? 'bg-amber-600 text-white shadow'
-                          : 'text-gray-400 hover:text-gray-200'
-                          }`}
-                      >
-                        Coming Soon
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServiceStatusFilter('inactive');
-                          loadCategoryServices(1, serviceSearch, 'inactive', serviceLimit);
-                        }}
-                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'inactive'
-                          ? 'bg-rose-600 text-white shadow'
-                          : 'text-gray-400 hover:text-gray-200'
-                          }`}
-                      >
-                        Inactive
-                      </button>
+                      {/* Server-Side Status Filter */}
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-gray-400 font-medium">Status:</span>
+                        <div className="flex items-center bg-[#141414] border border-[#2C2C2C] rounded-lg p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setServiceStatusFilter('all');
+                              loadCategoryServices(1, serviceSearch, 'all', serviceLimit);
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'all'
+                              ? 'bg-[#FFB300] text-black shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setServiceStatusFilter('active');
+                              loadCategoryServices(1, serviceSearch, 'active', serviceLimit);
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'active'
+                              ? 'bg-emerald-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            Active
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setServiceStatusFilter('coming_soon');
+                              loadCategoryServices(1, serviceSearch, 'coming_soon', serviceLimit);
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'coming_soon'
+                              ? 'bg-amber-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            Coming Soon
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setServiceStatusFilter('inactive');
+                              loadCategoryServices(1, serviceSearch, 'inactive', serviceLimit);
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'inactive'
+                              ? 'bg-rose-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            Inactive
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
 
-              {/* Devotional Services Grid Matching User Reference Image */}
-              {loadingServices ? (
-                <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-gray-400">
-                  <RefreshCw className="w-8 h-8 animate-spin text-amber-400 mb-3" />
-                  <p className="text-sm font-semibold">Loading devotional services from database...</p>
-                </div>
-              ) : devotionalServices.length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-center">
-                  <FolderTree className="w-12 h-12 text-amber-400/50 mb-3" />
-                  <h3 className="text-sm font-bold text-gray-200">No Devotional Services Found in Database</h3>
-                  <p className="text-xs text-gray-400 mt-1 max-w-md">
-                    The database category_services directory has not been populated yet. Click below to load or add services.
-                  </p>
-                  <div className="flex items-center gap-3 mt-4">
-                    <button
-                      onClick={() => loadCategoryServices()}
-                      className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs rounded-lg transition"
-                    >
-                      Reload from API
-                    </button>
-                    <button
-                      onClick={handleOpenCreateService}
-                      className="px-4 py-2 bg-[#252525] hover:bg-[#333333] text-gray-200 font-bold text-xs rounded-lg border border-[#3C3C3C] transition"
-                    >
-                      + Add Devotional Service
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                /* Devotional Services Clean Table Format */
-                <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden shadow-2xl">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-[#151515] border-b border-[#2C2C2C] text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                          <th className="py-3 px-4 w-14 text-center">#</th>
-                          <th className="py-3 px-4 w-20 text-center">Artwork</th>
-                          <th className="py-3 px-4 min-w-[220px]">Devotional Service</th>
-                          <th className="py-3 px-4 w-32">Canonical Key</th>
-                          <th className="py-3 px-4 w-32">Route Path</th>
-                          <th className="py-3 px-4 w-36 text-center">Subcategories</th>
-                          <th className="py-3 px-4 w-28 text-center">Status</th>
-                          <th className="py-3 px-4 min-w-[220px] text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#282828]">
-                        {devotionalServices.map((service, index) => {
-                          const sKey = (service.serviceId || service.id || '').toLowerCase();
-                          const artworkSrc = service.artwork || service.image || categoryArtworkMap[sKey] || categoryArtworkMap[service.id];
-                          const subCount = service.subcategoriesCount !== undefined
-                            ? service.subcategoriesCount
-                            : (parentCategoryCounts[sKey] ??
-                              (sKey === 'bhajans' ? parentCategoryCounts['songs'] : undefined) ??
-                              (sKey === 'songs' ? parentCategoryCounts['bhajans'] : undefined) ??
-                              (sKey === 'darshan' ? parentCategoryCounts['live-streams'] : undefined) ??
-                              (sKey === 'live-streams' ? parentCategoryCounts['darshan'] : undefined) ??
-                              (sKey === 'annadanam' ? parentCategoryCounts['donations'] : undefined) ??
-                              (sKey === 'donations' ? parentCategoryCounts['annadanam'] : undefined) ??
-                              0);
-                          return (
-                            <tr
-                              key={service.id || service.serviceId || index}
-                              onClick={() => handleOpenViewService(service)}
-                              className="hover:bg-neutral-800/40 transition-colors group cursor-pointer"
-                            >
-                              {/* # Order */}
-                              <td className="py-3 px-4 text-center">
-                                <span className="text-[11px] px-2 py-0.5 rounded bg-neutral-800/80 border border-neutral-700/60 text-amber-400 font-mono font-bold">
-                                  #{service.displayOrder || index + 1}
-                                </span>
-                              </td>
+                  {/* Devotional Services Grid Matching User Reference Image */}
+                  {loadingServices ? (
+                    <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-gray-400">
+                      <RefreshCw className="w-8 h-8 animate-spin text-amber-400 mb-3" />
+                      <p className="text-sm font-semibold">Loading devotional services from database...</p>
+                    </div>
+                  ) : devotionalServices.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-center">
+                      <FolderTree className="w-12 h-12 text-amber-400/50 mb-3" />
+                      <h3 className="text-sm font-bold text-gray-200">No Devotional Services Found in Database</h3>
+                      <p className="text-xs text-gray-400 mt-1 max-w-md">
+                        The database category_services directory has not been populated yet. Click below to load or add services.
+                      </p>
+                      <div className="flex items-center gap-3 mt-4">
+                        <button
+                          onClick={() => loadCategoryServices()}
+                          className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs rounded-lg transition"
+                        >
+                          Reload from API
+                        </button>
+                        <button
+                          onClick={handleOpenCreateService}
+                          className="px-4 py-2 bg-[#252525] hover:bg-[#333333] text-gray-200 font-bold text-xs rounded-lg border border-[#3C3C3C] transition"
+                        >
+                          + Add Devotional Service
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Devotional Services Clean Table Format */
+                    <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden shadow-2xl">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-[#151515] border-b border-[#2C2C2C] text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                              <th className="py-3 px-4 w-14 text-center">#</th>
+                              <th className="py-3 px-4 w-20 text-center">Artwork</th>
+                              <th className="py-3 px-4 min-w-[220px]">Devotional Service</th>
+                              <th className="py-3 px-4 w-32">Canonical Key</th>
+                              <th className="py-3 px-4 w-32">Route Path</th>
+                              <th className="py-3 px-4 w-36 text-center">Subcategories</th>
+                              <th className="py-3 px-4 w-28 text-center">Status</th>
+                              <th className="py-3 px-4 min-w-[220px] text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#282828]">
+                            {devotionalServices.map((service, index) => {
+                              const sKey = (service.serviceId || service.id || '').toLowerCase();
+                              const artworkSrc = service.artwork || service.image || categoryArtworkMap[sKey] || categoryArtworkMap[service.id];
+                              const subCount = service.subcategoriesCount !== undefined
+                                ? service.subcategoriesCount
+                                : (parentCategoryCounts[sKey] ??
+                                  (sKey === 'bhajans' ? parentCategoryCounts['songs'] : undefined) ??
+                                  (sKey === 'songs' ? parentCategoryCounts['bhajans'] : undefined) ??
+                                  (sKey === 'darshan' ? parentCategoryCounts['live-streams'] : undefined) ??
+                                  (sKey === 'live-streams' ? parentCategoryCounts['darshan'] : undefined) ??
+                                  (sKey === 'annadanam' ? parentCategoryCounts['donations'] : undefined) ??
+                                  (sKey === 'donations' ? parentCategoryCounts['annadanam'] : undefined) ??
+                                  0);
+                              return (
+                                <tr
+                                  key={service.id || service.serviceId || index}
+                                  onClick={() => handleOpenViewService(service)}
+                                  className="hover:bg-neutral-800/40 transition-colors group cursor-pointer"
+                                >
+                                  {/* # Order */}
+                                  <td className="py-3 px-4 text-center">
+                                    <span className="text-[11px] px-2 py-0.5 rounded bg-neutral-800/80 border border-neutral-700/60 text-amber-400 font-mono font-bold">
+                                      #{service.displayOrder || index + 1}
+                                    </span>
+                                  </td>
 
-                              {/* Artwork */}
-                              <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                                <div className="flex items-center justify-center">
-                                  {artworkSrc ? (
+                                  {/* Artwork */}
+                                  <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                                     <div className="flex items-center justify-center">
-                                      {/* Thumbnail Box */}
-                                      <div
-                                        onMouseEnter={(e) => showHoverPreview(e, resolveArtworkUrl(artworkSrc), service.title, 'Category Artwork')}
-                                        onMouseLeave={() => setHoveredPreview(null)}
-                                        onClick={() => {
-                                          setHoveredPreview(null);
-                                          setModalPreviewImage({ url: resolveArtworkUrl(artworkSrc), title: service.title, subtitle: 'Category Artwork' });
-                                        }}
-                                        className="relative w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0 cursor-pointer shadow hover:border-amber-400 transition"
-                                      >
-                                        <img
-                                          src={resolveArtworkUrl(artworkSrc)}
-                                          alt={service.title}
-                                          className="w-7 h-7 object-contain opacity-90 group-hover:opacity-100 transition"
-                                          onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
-                                        />
-                                        <div className="absolute inset-0 bg-black/75 opacity-0 hover:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
+                                      {artworkSrc ? (
+                                        <div className="flex items-center justify-center">
+                                          {/* Thumbnail Box */}
+                                          <div
+                                            onMouseEnter={(e) => showHoverPreview(e, resolveArtworkUrl(artworkSrc), service.title, 'Category Artwork')}
+                                            onMouseLeave={() => setHoveredPreview(null)}
+                                            onClick={() => {
                                               setHoveredPreview(null);
                                               setModalPreviewImage({ url: resolveArtworkUrl(artworkSrc), title: service.title, subtitle: 'Category Artwork' });
                                             }}
-                                            className="p-1 hover:bg-neutral-700 rounded text-sky-300 transition"
-                                            title="Enlarge &amp; Preview"
+                                            className="relative w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0 cursor-pointer shadow hover:border-amber-400 transition"
                                           >
-                                            <Eye className="w-3 h-3" />
-                                          </button>
-                                          <label
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="p-1 hover:bg-neutral-700 rounded text-amber-400 cursor-pointer transition"
-                                            title="Upload / Change Image"
-                                          >
-                                            <Upload className="w-3 h-3" />
-                                            <input
-                                              type="file"
-                                              accept="image/png, image/jpeg, image/webp"
-                                              onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
-                                              className="hidden"
+                                            <img
+                                              src={resolveArtworkUrl(artworkSrc)}
+                                              alt={service.title}
+                                              className="w-7 h-7 object-contain opacity-90 group-hover:opacity-100 transition"
+                                              onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                             />
-                                          </label>
+                                            <div className="absolute inset-0 bg-black/75 opacity-0 hover:opacity-100 flex items-center justify-center gap-1 transition rounded-lg">
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setHoveredPreview(null);
+                                                  setModalPreviewImage({ url: resolveArtworkUrl(artworkSrc), title: service.title, subtitle: 'Category Artwork' });
+                                                }}
+                                                className="p-1 hover:bg-neutral-700 rounded text-sky-300 transition"
+                                                title="Enlarge &amp; Preview"
+                                              >
+                                                <Eye className="w-3 h-3" />
+                                              </button>
+                                              <label
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="p-1 hover:bg-neutral-700 rounded text-amber-400 cursor-pointer transition"
+                                                title="Upload / Change Image"
+                                              >
+                                                <Upload className="w-3 h-3" />
+                                                <input
+                                                  type="file"
+                                                  accept="image/png, image/jpeg, image/webp"
+                                                  onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
+                                                  className="hidden"
+                                                />
+                                              </label>
+                                            </div>
+                                          </div>
                                         </div>
-                                      </div>
+                                      ) : (
+                                        <label
+                                          className="w-9 h-9 rounded-lg bg-neutral-900 border border-dashed border-neutral-700 hover:border-amber-400 text-gray-500 hover:text-amber-400 flex items-center justify-center cursor-pointer transition flex-shrink-0"
+                                          title="Upload Image"
+                                        >
+                                          <Upload className="w-3.5 h-3.5" />
+                                          <input
+                                            type="file"
+                                            accept="image/png, image/jpeg, image/webp"
+                                            onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
+                                            className="hidden"
+                                          />
+                                        </label>
+                                      )}
                                     </div>
-                                  ) : (
-                                    <label
-                                      className="w-9 h-9 rounded-lg bg-neutral-900 border border-dashed border-neutral-700 hover:border-amber-400 text-gray-500 hover:text-amber-400 flex items-center justify-center cursor-pointer transition flex-shrink-0"
-                                      title="Upload Image"
+                                  </td>
+
+                                  {/* Devotional Service Title & Sub */}
+                                  <td className="py-3 px-4">
+                                    {(() => {
+                                      const matchedParent = parentLookupList.find(p =>
+                                        p.slug === sKey ||
+                                        p.slug === service.id ||
+                                        String(p.id) === String(service.id) ||
+                                        (p.slug?.includes('pooja') && sKey.includes('pooja')) ||
+                                        (p.slug?.includes('stotra') && sKey.includes('stotra')) ||
+                                        (p.slug?.includes('sloka') && sKey.includes('sloka')) ||
+                                        ((p.slug?.includes('song') || p.slug?.includes('bhajan')) && (sKey.includes('song') || sKey.includes('bhajan'))) ||
+                                        (p.slug?.includes('darshan') && (sKey.includes('darshan') || sKey.includes('stream'))) ||
+                                        (p.slug?.includes('festiv') && sKey.includes('festiv')) ||
+                                        (p.slug?.includes('temple') && sKey.includes('temple')) ||
+                                        ((p.slug?.includes('annadan') || p.slug?.includes('seva')) && (sKey.includes('annadan') || sKey.includes('seva') || sKey.includes('donat')))
+                                      );
+                                      const displayTitle = (selectedLang !== 'en' && matchedParent?.title) ? matchedParent.title : service.title;
+                                      const displaySub = (selectedLang !== 'en' && matchedParent?.description) ? matchedParent.description : service.sub;
+                                      return (
+                                        <div className="flex flex-col">
+                                          <span className="font-bold text-gray-100 group-hover:text-[#FFB300] transition text-sm">
+                                            {displayTitle}
+                                          </span>
+                                          <span className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">
+                                            {displaySub || 'Step-by-step sacred rituals'}
+                                          </span>
+                                        </div>
+                                      );
+                                    })()}
+                                  </td>
+
+                                  {/* Canonical Key */}
+                                  <td className="py-3 px-4">
+                                    <span className="text-[11px] font-mono px-2 py-0.5 bg-[#141414] border border-[#2C2C2C] text-amber-400/90 rounded">
+                                      {sKey}
+                                    </span>
+                                  </td>
+
+                                  {/* Route */}
+                                  <td className="py-3 px-4">
+                                    <span className="text-[11px] font-mono px-2 py-0.5 bg-[#141414] border border-[#2C2C2C] text-gray-400 rounded">
+                                      {service.url}
+                                    </span>
+                                  </td>
+
+                                  {/* Subcategories count & link */}
+                                  <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedParentCategoryFilter(sKey);
+                                        loadSubcategories(1, '', selectedLang, sKey);
+                                        setActiveTab('subcategories');
+                                      }}
+                                      title="View subcategories in this category"
+                                      className="inline-flex items-center justify-center min-w-[2.2rem] px-2.5 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-full font-bold font-mono text-xs transition shadow-sm hover:scale-105"
                                     >
-                                      <Upload className="w-3.5 h-3.5" />
-                                      <input
-                                        type="file"
-                                        accept="image/png, image/jpeg, image/webp"
-                                        onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
-                                        className="hidden"
-                                      />
-                                    </label>
-                                  )}
-                                </div>
-                              </td>
+                                      <span>{subCount}</span>
+                                    </button>
+                                  </td>
 
-                              {/* Devotional Service Title & Sub */}
-                              <td className="py-3 px-4">
-                                {(() => {
-                                  const matchedParent = parentLookupList.find(p =>
-                                    p.slug === sKey ||
-                                    p.slug === service.id ||
-                                    String(p.id) === String(service.id) ||
-                                    (p.slug?.includes('pooja') && sKey.includes('pooja')) ||
-                                    (p.slug?.includes('stotra') && sKey.includes('stotra')) ||
-                                    (p.slug?.includes('sloka') && sKey.includes('sloka')) ||
-                                    ((p.slug?.includes('song') || p.slug?.includes('bhajan')) && (sKey.includes('song') || sKey.includes('bhajan'))) ||
-                                    (p.slug?.includes('darshan') && (sKey.includes('darshan') || sKey.includes('stream'))) ||
-                                    (p.slug?.includes('festiv') && sKey.includes('festiv')) ||
-                                    (p.slug?.includes('temple') && sKey.includes('temple')) ||
-                                    ((p.slug?.includes('annadan') || p.slug?.includes('seva')) && (sKey.includes('annadan') || sKey.includes('seva') || sKey.includes('donat')))
-                                  );
-                                  const displayTitle = (selectedLang !== 'en' && matchedParent?.title) ? matchedParent.title : service.title;
-                                  const displaySub = (selectedLang !== 'en' && matchedParent?.description) ? matchedParent.description : service.sub;
-                                  return (
-                                    <div className="flex flex-col">
-                                      <span className="font-bold text-gray-100 group-hover:text-[#FFB300] transition text-sm">
-                                        {displayTitle}
-                                      </span>
-                                      <span className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">
-                                        {displaySub || 'Step-by-step sacred rituals'}
-                                      </span>
+                                  {/* Status */}
+                                  <td className="py-3 px-4 text-center">
+                                    {renderStatusBadge(service.status, service.isActive)}
+                                  </td>
+
+                                  {/* Actions */}
+                                  <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleOpenViewService(service, e)}
+                                        title="View Details by ID"
+                                        className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-white rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
+                                      >
+                                        <Eye className="w-3 h-3 text-sky-400" />
+                                        <span>View</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleOpenEditService(service, e)}
+                                        title="Edit Devotional Service"
+                                        className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-amber-400 rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
+                                      >
+                                        <Edit3 className="w-3 h-3 text-amber-400" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleDeleteCategoryService(service, e)}
+                                        title="Delete Devotional Service"
+                                        className="px-2 py-1 bg-[#141414] hover:bg-rose-950/40 text-gray-300 hover:text-red-400 rounded border border-[#2C2C2C] hover:border-red-900/40 flex items-center gap-1 text-[11px] font-semibold transition"
+                                      >
+                                        <Trash2 className="w-3 h-3 text-red-400" />
+                                        <span>Delete</span>
+                                      </button>
                                     </div>
-                                  );
-                                })()}
-                              </td>
-
-                              {/* Canonical Key */}
-                              <td className="py-3 px-4">
-                                <span className="text-[11px] font-mono px-2 py-0.5 bg-[#141414] border border-[#2C2C2C] text-amber-400/90 rounded">
-                                  {sKey}
-                                </span>
-                              </td>
-
-                              {/* Route */}
-                              <td className="py-3 px-4">
-                                <span className="text-[11px] font-mono px-2 py-0.5 bg-[#141414] border border-[#2C2C2C] text-gray-400 rounded">
-                                  {service.url}
-                                </span>
-                              </td>
-
-                              {/* Subcategories count & link */}
-                              <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedParentCategoryFilter(sKey);
-                                    loadSubcategories(1, '', selectedLang, sKey);
-                                    setActiveTab('subcategories');
-                                  }}
-                                  title="View subcategories in this category"
-                                  className="inline-flex items-center justify-center min-w-[2.2rem] px-2.5 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-full font-bold font-mono text-xs transition shadow-sm hover:scale-105"
-                                >
-                                  <span>{subCount}</span>
-                                </button>
-                              </td>
-
-                              {/* Status */}
-                              <td className="py-3 px-4 text-center">
-                                {renderStatusBadge(service.status, service.isActive)}
-                              </td>
-
-                              {/* Actions */}
-                              <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleOpenViewService(service, e)}
-                                    title="View Details by ID"
-                                    className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-white rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
-                                  >
-                                    <Eye className="w-3 h-3 text-sky-400" />
-                                    <span>View</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleOpenEditService(service, e)}
-                                    title="Edit Devotional Service"
-                                    className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-amber-400 rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
-                                  >
-                                    <Edit3 className="w-3 h-3 text-amber-400" />
-                                    <span>Edit</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleDeleteCategoryService(service, e)}
-                                    title="Delete Devotional Service"
-                                    className="px-2 py-1 bg-[#141414] hover:bg-rose-950/40 text-gray-300 hover:text-red-400 rounded border border-[#2C2C2C] hover:border-red-900/40 flex items-center gap-1 text-[11px] font-semibold transition"
-                                  >
-                                    <Trash2 className="w-3 h-3 text-red-400" />
-                                    <span>Delete</span>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Server-Side Pagination Footer */}
-                  <div className="p-4 border-t border-[#2C2C2C] flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#151515]">
-                    <div className="flex items-center gap-3 text-xs text-gray-400">
-                      <span>
-                        Showing page <strong className="text-gray-200">{servicePage}</strong> of <strong className="text-gray-200">{serviceTotalPages}</strong> (Total <strong className="text-gray-200">{serviceTotalCount}</strong> devotional services)
-                      </span>
-                      <span className="text-neutral-600">|</span>
-                      <div className="flex items-center gap-1.5">
-                        <span>Rows per page:</span>
-                        <select
-                          value={serviceLimit}
-                          onChange={(e) => {
-                            const newLim = Number(e.target.value);
-                            setServiceLimit(newLim);
-                            loadCategoryServices(1, serviceSearch, serviceStatusFilter, newLim);
-                          }}
-                          className="bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-amber-500"
-                        >
-                          <option value={5}>5</option>
-                          <option value={10}>10</option>
-                          <option value={25}>25</option>
-                          <option value={50}>50</option>
-                        </select>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        disabled={servicePage <= 1}
-                        onClick={() => loadCategoryServices(servicePage - 1, serviceSearch, serviceStatusFilter, serviceLimit)}
-                        className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                        <span>Prev</span>
-                      </button>
-                      <span className="text-xs font-semibold px-2 text-amber-400">{servicePage} / {serviceTotalPages}</span>
-                      <button
-                        disabled={servicePage >= serviceTotalPages}
-                        onClick={() => loadCategoryServices(servicePage + 1, serviceSearch, serviceStatusFilter, serviceLimit)}
-                        className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
-                      >
-                        <span>Next</span>
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Empty state if search has no matches */}
-              {devotionalServices.length > 0 &&
-                devotionalServices.filter((s) => {
-                  if (!serviceSearch.trim()) return true;
-                  const q = serviceSearch.toLowerCase();
-                  return s.title?.toLowerCase().includes(q) || s.sub?.toLowerCase().includes(q);
-                }).length === 0 && (
-                  <div className="p-12 text-center text-xs text-gray-400 bg-[#1E1E1E] rounded-xl border border-[#2C2C2C]">
-                    <Search className="w-6 h-6 mx-auto mb-2 text-gray-500" />
-                    No devotional services found matching "{serviceSearch}".
-                  </div>
-                )}
-
-              {/* MODAL: VIEW SERVICE BY ID */}
-              {isViewServiceModalOpen && selectedViewService && (
-                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-                  <div className="bg-[#1E1E1E] border border-[#FFB300]/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5 my-8">
-                    {/* Header */}
-                    <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-lg bg-[#FFB300]/10 border border-[#FFB300]/30 flex items-center justify-center text-[#FFB300]">
-                          <FolderTree className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h3 className="font-bold text-sm text-[#FFB300]">
-                            Devotional Service Details (ID: {selectedViewService.id || selectedViewService.serviceId})
-                          </h3>
-                          <p className="text-[11px] text-gray-400">Dynamic category configuration retrieved via API from MySQL</p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => { setIsViewServiceModalOpen(false); setSelectedViewService(null); }}
-                        className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-[#252525] transition"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {/* Visual Card Banner */}
-                    <div className="bg-gradient-to-r from-[#241F14] to-[#1A1A1A] border border-[#3A3220] rounded-xl p-4 flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        {(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id]) ? (
-                          <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center flex-shrink-0 overflow-hidden shadow-lg p-1">
-                            <img
-                              src={resolveArtworkUrl(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id])}
-                              alt={selectedViewService.title}
-                              className="w-full h-full object-contain opacity-90 drop-shadow"
-                              onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
-                            />
-                          </div>
-                        ) : (
-                          <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center flex-shrink-0 shadow-lg text-gray-500">
-                            <ImageIcon className="w-6 h-6" />
-                          </div>
-                        )}
-                        <div>
-                          <h4 className="text-base font-bold text-gray-100">{selectedViewService.title}</h4>
-                          <p className="text-xs text-amber-300 font-medium">{selectedViewService.sub || 'Step-by-step sacred rituals'}</p>
-                          <span className="inline-block mt-1 text-[10px] text-gray-400 font-mono bg-black/40 px-2 py-0.5 rounded border border-[#333]">
-                            {selectedViewService.url}
+                      {/* Server-Side Pagination Footer */}
+                      <div className="p-4 border-t border-[#2C2C2C] flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#151515]">
+                        <div className="flex items-center gap-3 text-xs text-gray-400">
+                          <span>
+                            Showing page <strong className="text-gray-200">{servicePage}</strong> of <strong className="text-gray-200">{serviceTotalPages}</strong> (Total <strong className="text-gray-200">{serviceTotalCount}</strong> devotional services)
                           </span>
+                          <span className="text-neutral-600">|</span>
+                          <div className="flex items-center gap-1.5">
+                            <span>Rows per page:</span>
+                            <select
+                              value={serviceLimit}
+                              onChange={(e) => {
+                                const newLim = Number(e.target.value);
+                                setServiceLimit(newLim);
+                                loadCategoryServices(1, serviceSearch, serviceStatusFilter, newLim);
+                              }}
+                              className="bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-amber-500"
+                            >
+                              <option value={5}>5</option>
+                              <option value={10}>10</option>
+                              <option value={25}>25</option>
+                              <option value={50}>50</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            disabled={servicePage <= 1}
+                            onClick={() => loadCategoryServices(servicePage - 1, serviceSearch, serviceStatusFilter, serviceLimit)}
+                            className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                            <span>Prev</span>
+                          </button>
+                          <span className="text-xs font-semibold px-2 text-amber-400">{servicePage} / {serviceTotalPages}</span>
+                          <button
+                            disabled={servicePage >= serviceTotalPages}
+                            onClick={() => loadCategoryServices(servicePage + 1, serviceSearch, serviceStatusFilter, serviceLimit)}
+                            className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
+                          >
+                            <span>Next</span>
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
                     </div>
+                  )}
 
-                    {/* Metadata Grid */}
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
-                        <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Service Identifier</span>
-                        <span className="text-amber-400 font-mono font-bold">{selectedViewService.serviceId || selectedViewService.id}</span>
+                  {/* Empty state if search has no matches */}
+                  {devotionalServices.length > 0 &&
+                    devotionalServices.filter((s) => {
+                      if (!serviceSearch.trim()) return true;
+                      const q = serviceSearch.toLowerCase();
+                      return s.title?.toLowerCase().includes(q) || s.sub?.toLowerCase().includes(q);
+                    }).length === 0 && (
+                      <div className="p-12 text-center text-xs text-gray-400 bg-[#1E1E1E] rounded-xl border border-[#2C2C2C]">
+                        <Search className="w-6 h-6 mx-auto mb-2 text-gray-500" />
+                        No devotional services found matching "{serviceSearch}".
                       </div>
-                      <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
-                        <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Display Order</span>
-                        <span className="text-gray-200 font-mono font-bold">#{selectedViewService.displayOrder || 1}</span>
-                      </div>
-                      <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
-                        <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Navigation Route</span>
-                        <span className="text-sky-400 font-mono">{selectedViewService.url}</span>
-                      </div>
-                      <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
-                        <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Portal Status</span>
-                        {renderStatusBadge(selectedViewService.status, selectedViewService.isActive)}
+                    )}
+
+                  {/* MODAL: VIEW SERVICE BY ID */}
+                  {isViewServiceModalOpen && selectedViewService && (
+                    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+                      <div className="bg-[#1E1E1E] border border-[#FFB300]/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5 my-8">
+                        {/* Header */}
+                        <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-lg bg-[#FFB300]/10 border border-[#FFB300]/30 flex items-center justify-center text-[#FFB300]">
+                              <FolderTree className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <h3 className="font-bold text-sm text-[#FFB300]">
+                                Devotional Service Details (ID: {selectedViewService.id || selectedViewService.serviceId})
+                              </h3>
+                              <p className="text-[11px] text-gray-400">Dynamic category configuration retrieved via API from MySQL</p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => { setIsViewServiceModalOpen(false); setSelectedViewService(null); }}
+                            className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-[#252525] transition"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* Visual Card Banner */}
+                        <div className="bg-gradient-to-r from-[#241F14] to-[#1A1A1A] border border-[#3A3220] rounded-xl p-4 flex items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            {(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id]) ? (
+                              <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center flex-shrink-0 overflow-hidden shadow-lg p-1">
+                                <img
+                                  src={resolveArtworkUrl(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id])}
+                                  alt={selectedViewService.title}
+                                  className="w-full h-full object-contain opacity-90 drop-shadow"
+                                  onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+                                />
+                              </div>
+                            ) : (
+                              <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center flex-shrink-0 shadow-lg text-gray-500">
+                                <ImageIcon className="w-6 h-6" />
+                              </div>
+                            )}
+                            <div>
+                              <h4 className="text-base font-bold text-gray-100">{selectedViewService.title}</h4>
+                              <p className="text-xs text-amber-300 font-medium">{selectedViewService.sub || 'Step-by-step sacred rituals'}</p>
+                              <span className="inline-block mt-1 text-[10px] text-gray-400 font-mono bg-black/40 px-2 py-0.5 rounded border border-[#333]">
+                                {selectedViewService.url}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Metadata Grid */}
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Service Identifier</span>
+                            <span className="text-amber-400 font-mono font-bold">{selectedViewService.serviceId || selectedViewService.id}</span>
+                          </div>
+                          <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Display Order</span>
+                            <span className="text-gray-200 font-mono font-bold">#{selectedViewService.displayOrder || 1}</span>
+                          </div>
+                          <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Navigation Route</span>
+                            <span className="text-sky-400 font-mono">{selectedViewService.url}</span>
+                          </div>
+                          <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Portal Status</span>
+                            {renderStatusBadge(selectedViewService.status, selectedViewService.isActive)}
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex items-center justify-between pt-3 border-t border-[#2C2C2C]">
+                          <button
+                            onClick={() => handleDeleteCategoryService(selectedViewService)}
+                            className="px-3 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/40 text-red-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete Service</span>
+                          </button>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => {
+                                const svc = { ...selectedViewService };
+                                setIsViewServiceModalOpen(false);
+                                handleOpenEditService(svc);
+                              }}
+                              className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit This Service</span>
+                            </button>
+                            <button
+                              onClick={() => { setIsViewServiceModalOpen(false); setSelectedViewService(null); }}
+                              className="px-3.5 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 transition"
+                            >
+                              Close
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
-
-                    {/* Actions */}
-                    <div className="flex items-center justify-between pt-3 border-t border-[#2C2C2C]">
-                      <button
-                        onClick={() => handleDeleteCategoryService(selectedViewService)}
-                        className="px-3 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/40 text-red-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Service</span>
-                      </button>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => {
-                            const svc = { ...selectedViewService };
-                            setIsViewServiceModalOpen(false);
-                            handleOpenEditService(svc);
-                          }}
-                          className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit This Service</span>
-                        </button>
-                        <button
-                          onClick={() => { setIsViewServiceModalOpen(false); setSelectedViewService(null); }}
-                          className="px-3.5 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 transition"
-                        >
-                          Close
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+                  )}
 
                 </>
               )}
@@ -5954,11 +5956,10 @@ export default function EnterpriseSuperAdminDashboard() {
                                 setSelectedLang(l.code);
                                 setEditingCategoryService({ ...editingCategoryService, lang: l.code });
                               }}
-                              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
-                                (editingCategoryService.lang || selectedLang) === l.code
+                              className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${(editingCategoryService.lang || selectedLang) === l.code
                                   ? 'bg-[#FFB300] text-black font-bold'
                                   : 'text-gray-300 hover:bg-[#252525]'
-                              }`}
+                                }`}
                             >
                               {l.label}
                             </button>
@@ -10588,11 +10589,10 @@ export default function EnterpriseSuperAdminDashboard() {
                                     )}
                                   </td>
                                   <td className="px-5 py-3.5">
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                                      dk.isSuspended
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${dk.isSuspended
                                         ? 'bg-red-500/10 text-red-400 border-red-500/30'
                                         : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                                    }`}>
+                                      }`}>
                                       {dk.isSuspended ? 'Suspended' : 'Active'}
                                     </span>
                                   </td>
@@ -10954,107 +10954,107 @@ export default function EnterpriseSuperAdminDashboard() {
                         <div className="py-12 text-center text-xs text-gray-400">Loading customer record...</div>
                       ) : (
                         <>
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Personal Information</h4>
-                            <div className="space-y-2 text-xs">
-                              <div className="flex justify-between"><span className="text-gray-500">Full Name</span><span className="text-gray-100 font-medium">{viewingUser.fullName || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Date of Birth</span><span className="text-gray-100 font-medium">{viewingUser.dateOfBirth || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Gender</span><span className="text-gray-100 font-medium">{viewingUser.gender || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Rashi</span><span className="text-gray-100 font-medium">{viewingUser.rashiName || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Nakshatram</span><span className="text-gray-100 font-medium">{viewingUser.nakshatraName || '—'}</span></div>
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                              <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Personal Information</h4>
+                              <div className="space-y-2 text-xs">
+                                <div className="flex justify-between"><span className="text-gray-500">Full Name</span><span className="text-gray-100 font-medium">{viewingUser.fullName || '—'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Date of Birth</span><span className="text-gray-100 font-medium">{viewingUser.dateOfBirth || '—'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Gender</span><span className="text-gray-100 font-medium">{viewingUser.gender || '—'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Rashi</span><span className="text-gray-100 font-medium">{viewingUser.rashiName || '—'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Nakshatram</span><span className="text-gray-100 font-medium">{viewingUser.nakshatraName || '—'}</span></div>
+                              </div>
+                            </div>
+
+                            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                              <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Contact Information</h4>
+                              <div className="space-y-2 text-xs">
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Phone</span><span className="text-gray-100 font-medium">{viewingUser.phoneNumber || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Email</span><span className="text-gray-100 font-medium break-all">{viewingUser.email || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Address</span><span className="text-gray-100 font-medium text-right">{viewingUser.addressLine || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">State</span><span className="text-gray-100 font-medium">{viewingUser.state || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">District</span><span className="text-gray-100 font-medium">{viewingUser.district || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">City / Town</span><span className="text-gray-100 font-medium">{viewingUser.city || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Pincode</span><span className="text-gray-100 font-mono">{viewingUser.pincode || '—'}</span></div>
+                              </div>
+                            </div>
+
+                            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                              <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Devotional Preferences</h4>
+                              <div className="space-y-2 text-xs">
+                                <div className="flex justify-between"><span className="text-gray-500">Preferred Language</span><span className="text-gray-100 uppercase font-mono">{viewingUser.preferredLang || '—'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Receive Temple Updates</span><span className="text-gray-100 font-medium">{viewingUser.devotionalUpdatesEnabled ? 'Enabled' : 'Disabled'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Onboarding Status</span><span className="text-gray-100 font-medium">{viewingUser.profileOnboardingStatus || '—'}</span></div>
+                                <div className="flex justify-between"><span className="text-gray-500">Account Status</span><span className={viewingUser.isSuspended ? 'text-red-400 font-semibold' : 'text-emerald-400 font-semibold'}>{viewingUser.isSuspended ? 'Suspended' : 'Active'}</span></div>
+                              </div>
+                            </div>
+
+                            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                              <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Account &amp; Activity</h4>
+                              <div className="space-y-2 text-xs">
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Customer ID</span><span className="text-gray-100 font-mono">#{viewingUser.id}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Created At</span><span className="text-gray-100 font-medium">{viewingUser.createdAt ? new Date(viewingUser.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Last Updated</span><span className="text-gray-100 font-medium">{(viewingUser as any).updatedAt ? new Date((viewingUser as any).updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Last Active</span><span className="text-gray-100 font-medium">{(viewingUser as any).lastActiveAt ? new Date((viewingUser as any).lastActiveAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Device UUID</span><span className="text-gray-100 font-mono truncate max-w-[180px]" title={(viewingUser as any).deviceUuid || ''}>{(viewingUser as any).deviceUuid || '—'}</span></div>
+                                <div className="flex justify-between gap-2"><span className="text-gray-500">Linked Google</span><span className="text-gray-100 font-medium">{(viewingUser as any).googleId ? 'Linked' : 'Not Linked'}</span></div>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Contact Information</h4>
-                            <div className="space-y-2 text-xs">
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Phone</span><span className="text-gray-100 font-medium">{viewingUser.phoneNumber || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Email</span><span className="text-gray-100 font-medium break-all">{viewingUser.email || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Address</span><span className="text-gray-100 font-medium text-right">{viewingUser.addressLine || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">State</span><span className="text-gray-100 font-medium">{viewingUser.state || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">District</span><span className="text-gray-100 font-medium">{viewingUser.district || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">City / Town</span><span className="text-gray-100 font-medium">{viewingUser.city || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Pincode</span><span className="text-gray-100 font-mono">{viewingUser.pincode || '—'}</span></div>
-                            </div>
-                          </div>
-
-                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Devotional Preferences</h4>
-                            <div className="space-y-2 text-xs">
-                              <div className="flex justify-between"><span className="text-gray-500">Preferred Language</span><span className="text-gray-100 uppercase font-mono">{viewingUser.preferredLang || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Receive Temple Updates</span><span className="text-gray-100 font-medium">{viewingUser.devotionalUpdatesEnabled ? 'Enabled' : 'Disabled'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Onboarding Status</span><span className="text-gray-100 font-medium">{viewingUser.profileOnboardingStatus || '—'}</span></div>
-                              <div className="flex justify-between"><span className="text-gray-500">Account Status</span><span className={viewingUser.isSuspended ? 'text-red-400 font-semibold' : 'text-emerald-400 font-semibold'}>{viewingUser.isSuspended ? 'Suspended' : 'Active'}</span></div>
-                            </div>
-                          </div>
-
-                          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Account &amp; Activity</h4>
-                            <div className="space-y-2 text-xs">
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Customer ID</span><span className="text-gray-100 font-mono">#{viewingUser.id}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Created At</span><span className="text-gray-100 font-medium">{viewingUser.createdAt ? new Date(viewingUser.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Last Updated</span><span className="text-gray-100 font-medium">{(viewingUser as any).updatedAt ? new Date((viewingUser as any).updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Last Active</span><span className="text-gray-100 font-medium">{(viewingUser as any).lastActiveAt ? new Date((viewingUser as any).lastActiveAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Device UUID</span><span className="text-gray-100 font-mono truncate max-w-[180px]" title={(viewingUser as any).deviceUuid || ''}>{(viewingUser as any).deviceUuid || '—'}</span></div>
-                              <div className="flex justify-between gap-2"><span className="text-gray-500">Linked Google</span><span className="text-gray-100 font-medium">{(viewingUser as any).googleId ? 'Linked' : 'Not Linked'}</span></div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {Array.isArray((viewingUser as any).temples) && (viewingUser as any).temples.length > 0 && (
-                          <div className="bg-[#141414] border border-amber-500/30 rounded-xl p-4 space-y-4">
-                            <div className="flex items-center justify-between">
-                              <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">
-                                Dharmakartha &amp; Governed Temples ({(viewingUser as any).temples.length})
-                              </h4>
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                DHARMA KARTHA
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                              {(viewingUser as any).temples.map((t: any) => (
-                                <div key={t.id} className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2.5 text-xs">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                      <p className="font-bold text-amber-300 text-sm">🛕 {t.name}</p>
-                                      {t.alternateName && <p className="text-[11px] text-gray-400 italic">{t.alternateName}</p>}
+                          {Array.isArray((viewingUser as any).temples) && (viewingUser as any).temples.length > 0 && (
+                            <div className="bg-[#141414] border border-amber-500/30 rounded-xl p-4 space-y-4">
+                              <div className="flex items-center justify-between">
+                                <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">
+                                  Dharmakartha &amp; Governed Temples ({(viewingUser as any).temples.length})
+                                </h4>
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                  DHARMA KARTHA
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                {(viewingUser as any).temples.map((t: any) => (
+                                  <div key={t.id} className="bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg p-3.5 space-y-2.5 text-xs">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div>
+                                        <p className="font-bold text-amber-300 text-sm">🛕 {t.name}</p>
+                                        {t.alternateName && <p className="text-[11px] text-gray-400 italic">{t.alternateName}</p>}
+                                      </div>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                          {t.membershipRole || 'OWNER'}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                          {t.status || 'PUBLISHED'}
+                                        </span>
+                                      </div>
                                     </div>
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                        {t.membershipRole || 'OWNER'}
+                                    <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-300">
+                                      <div><span className="text-gray-500">Primary Deity:</span> {t.primaryDeity || '—'}</div>
+                                      <div><span className="text-gray-500">Location:</span> {[t.city, t.state].filter(Boolean).join(', ') || '—'}</div>
+                                      {t.addressLine && (
+                                        <div className="col-span-2"><span className="text-gray-500">Address:</span> {t.addressLine}</div>
+                                      )}
+                                    </div>
+                                    <div className="grid grid-cols-4 gap-1.5 pt-1 text-[11px]">
+                                      <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                        <b>{t.timings?.length || 0}</b> Timings
                                       </span>
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                        {t.status || 'PUBLISHED'}
+                                      <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                        <b>{t.festivals?.length || 0}</b> Festivals
+                                      </span>
+                                      <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                        <b>{t.events?.length || 0}</b> Events
+                                      </span>
+                                      <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
+                                        <b>{t.gallery?.length || 0}</b> Media
                                       </span>
                                     </div>
                                   </div>
-                                  <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-300">
-                                    <div><span className="text-gray-500">Primary Deity:</span> {t.primaryDeity || '—'}</div>
-                                    <div><span className="text-gray-500">Location:</span> {[t.city, t.state].filter(Boolean).join(', ') || '—'}</div>
-                                    {t.addressLine && (
-                                      <div className="col-span-2"><span className="text-gray-500">Address:</span> {t.addressLine}</div>
-                                    )}
-                                  </div>
-                                  <div className="grid grid-cols-4 gap-1.5 pt-1 text-[11px]">
-                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
-                                      <b>{t.timings?.length || 0}</b> Timings
-                                    </span>
-                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
-                                      <b>{t.festivals?.length || 0}</b> Festivals
-                                    </span>
-                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
-                                      <b>{t.events?.length || 0}</b> Events
-                                    </span>
-                                    <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded text-center text-gray-300">
-                                      <b>{t.gallery?.length || 0}</b> Media
-                                    </span>
-                                  </div>
-                                </div>
-                              ))}
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          )}
                         </>
                       )}
                     </div>
@@ -11302,11 +11302,10 @@ export default function EnterpriseSuperAdminDashboard() {
 
                         <div className="flex items-center gap-2">
                           <span
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                              selectedDkRecord.isSuspended
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${selectedDkRecord.isSuspended
                                 ? 'bg-red-500/10 text-red-400 border-red-500/30'
                                 : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                            }`}
+                              }`}
                           >
                             ● {selectedDkRecord.isSuspended ? 'Suspended' : 'Active'}
                           </span>
@@ -11338,11 +11337,10 @@ export default function EnterpriseSuperAdminDashboard() {
                             <button
                               key={t.id}
                               onClick={() => setSelectedDkTempleIndex(idx)}
-                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                                selectedDkTempleIndex === idx
+                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${selectedDkTempleIndex === idx
                                   ? 'bg-amber-600 text-white shadow-sm'
                                   : 'bg-[#222] text-gray-300 hover:bg-[#2C2C2C]'
-                              }`}
+                                }`}
                             >
                               🛕 {t.name}
                             </button>
@@ -12000,7 +11998,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                 />
                               </th>
                               <th className="py-3 px-4">Deity</th>
-                              <th className="py-3 px-4">Category / Type</th>
+                              <th className="py-3 px-4">Devotional Services / Type</th>
                               <th className="py-3 px-4">Description</th>
                               <th className="py-3 px-4">Order</th>
                               <th className="py-3 px-4">Status</th>
@@ -12032,14 +12030,25 @@ export default function EnterpriseSuperAdminDashboard() {
                                   <td className="py-3 px-4">
                                     <div className="flex items-center gap-3">
                                       {deity.imageUrl ? (
-                                        <img
-                                          src={resolveDeityImageUrl(deity.imageUrl)}
-                                          alt={deity.name}
-                                          className="w-10 h-10 rounded-lg object-cover border border-[#2C2C2C] bg-[#141414] flex-shrink-0"
-                                          onError={(e) => {
-                                            (e.target as HTMLImageElement).style.display = 'none';
-                                          }}
-                                        />
+                                        <>
+                                          <img
+                                            src={resolveDeityImageUrl(deity.imageUrl)}
+                                            alt={deity.name}
+                                            className="w-10 h-10 rounded-lg object-cover border border-[#2C2C2C] bg-[#141414] flex-shrink-0"
+                                            onError={(e) => {
+                                              const img = e.target as HTMLImageElement;
+                                              img.style.display = 'none';
+                                              const fallback = img.nextElementSibling as HTMLElement | null;
+                                              if (fallback) fallback.style.display = 'flex';
+                                            }}
+                                          />
+                                          <div
+                                            style={{ display: 'none' }}
+                                            className="w-10 h-10 rounded-lg border border-[#2C2C2C] bg-[#141414] items-center justify-center flex-shrink-0 text-gray-600"
+                                          >
+                                            <ImageIcon className="w-4 h-4" />
+                                          </div>
+                                        </>
                                       ) : (
                                         <div className="w-10 h-10 rounded-lg border border-[#2C2C2C] bg-[#141414] flex items-center justify-center flex-shrink-0 text-gray-600">
                                           <ImageIcon className="w-4 h-4" />
@@ -12049,16 +12058,60 @@ export default function EnterpriseSuperAdminDashboard() {
                                     </div>
                                   </td>
                                   <td className="py-3 px-4">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="px-2 py-0.5 rounded bg-[#141414] border border-[#2C2C2C] text-[11px] text-amber-300 font-semibold">
-                                        {deity.category || '—'}
-                                      </span>
-                                      {deity.deityType && (
-                                        <span className="px-2 py-0.5 rounded bg-[#141414] border border-emerald-800/40 text-[11px] text-emerald-300 font-semibold">
-                                          {deity.deityType}
-                                        </span>
-                                      )}
-                                    </div>
+                                    {(() => {
+                                      const linkedIds: any[] = Array.isArray((deity as any).linkedCategoryIds)
+                                        ? (deity as any).linkedCategoryIds
+                                        : [];
+                                      const serviceNames = linkedIds
+                                        .map((sid) => {
+                                          const svc = (devotionalServices || []).find(
+                                            (s: any) => (s.serviceId || s.id) === sid
+                                          );
+                                          return svc ? (svc.title || svc.slug) : null;
+                                        })
+                                        .filter(Boolean) as string[];
+                                      const isExpanded = !!expandedDeityServices[deity.id];
+                                      const limit = 2;
+                                      const visibleServices = isExpanded ? serviceNames : serviceNames.slice(0, limit);
+                                      const hasMore = serviceNames.length > limit;
+                                      return (
+                                        <div className="flex items-center gap-1.5 flex-wrap max-w-xs">
+                                          {visibleServices.length > 0 ? (
+                                            visibleServices.map((name, idx) => (
+                                              <span
+                                                key={`${deity.id}-svc-${idx}`}
+                                                className="px-2 py-0.5 rounded bg-[#141414] border border-[#2C2C2C] text-[11px] text-amber-300 font-semibold"
+                                              >
+                                                {name}
+                                              </span>
+                                            ))
+                                          ) : (
+                                            <span className="px-2 py-0.5 rounded bg-[#141414] border border-[#2C2C2C] text-[11px] text-gray-500 font-semibold">
+                                              —
+                                            </span>
+                                          )}
+                                          {hasMore && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setExpandedDeityServices((prev) => ({
+                                                  ...prev,
+                                                  [deity.id]: !isExpanded,
+                                                }))
+                                              }
+                                              className="text-[11px] font-semibold text-amber-400 hover:text-amber-300 underline underline-offset-2"
+                                            >
+                                              {isExpanded ? 'Read less' : `Read more (+${serviceNames.length - limit})`}
+                                            </button>
+                                          )}
+                                          {deity.deityType && (
+                                            <span className="px-2 py-0.5 rounded bg-[#141414] border border-emerald-800/40 text-[11px] text-emerald-300 font-semibold">
+                                              {deity.deityType}
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                   </td>
                                   <td className="py-3 px-4 text-gray-300 max-w-xs truncate">
                                     {deity.description || '—'}
@@ -12228,9 +12281,6 @@ export default function EnterpriseSuperAdminDashboard() {
                           </div>
                         )}
                         <div className="flex flex-wrap items-center justify-center gap-2">
-                          <span className="px-2.5 py-1 rounded bg-[#1E1E1E] border border-[#2C2C2C] text-xs text-amber-300 font-semibold">
-                            {viewingDeity.category || '—'}
-                          </span>
                           <span className="px-2.5 py-1 rounded bg-[#1E1E1E] border border-emerald-800/40 text-xs text-emerald-300 font-semibold">
                             {viewingDeity.deityType || '—'}
                           </span>
@@ -12323,58 +12373,7 @@ export default function EnterpriseSuperAdminDashboard() {
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="text-xs font-semibold text-gray-300 block mb-1">
-                          Category
-                        </label>
-                        {(() => {
-                          const dynamicCategories = Array.from(
-                            new Set(
-                              [
-                                ...deityCategories,
-                                ...(editingDeity.category ? [editingDeity.category] : []),
-                              ].filter(Boolean)
-                            )
-                          );
-                          return (
-                            <div className="space-y-2">
-                              <select
-                                value={isCustomDeityCategory ? '__custom__' : (editingDeity.category || '')}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  if (val === '__custom__') {
-                                    setIsCustomDeityCategory(true);
-                                    setEditingDeity({ ...editingDeity, category: '' });
-                                  } else {
-                                    setIsCustomDeityCategory(false);
-                                    setEditingDeity({ ...editingDeity, category: val });
-                                  }
-                                }}
-                                className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-amber-400 focus:outline-none focus:border-[#FFB300]"
-                              >
-                                <option value="">Select Category</option>
-                                {dynamicCategories.map((cat) => (
-                                  <option key={cat} value={cat}>
-                                    {cat}
-                                  </option>
-                                ))}
-                                <option value="__custom__">+ Add New Category...</option>
-                              </select>
-                              {isCustomDeityCategory && (
-                                <input
-                                  type="text"
-                                  placeholder="Enter category name (e.g. popular, shiva, devi)"
-                                  value={editingDeity.category || ''}
-                                  onChange={(e) => setEditingDeity({ ...editingDeity, category: e.target.value })}
-                                  className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                                />
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="text-xs font-semibold text-gray-300 block mb-1">
                           God / Goddess Type
@@ -12496,6 +12495,45 @@ export default function EnterpriseSuperAdminDashboard() {
                       <label htmlFor="deityIsActive" className="text-xs font-medium text-gray-300">
                         Publish & Display Deity in Saranam Ayyappa Apps
                       </label>
+                    </div>
+
+                    {/* Category (Devotional Services) Selection */}
+                    <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-4">
+                      <div>
+                        <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">
+                          Category (Devotional Services)
+                        </h4>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Select which Devotional Services this God / Goddess comes under.
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-semibold text-gray-300 block">Category (Devotional Services)</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(devotionalServices || []).map((svc: any) => {
+                            const sid = svc.serviceId || svc.id;
+                            const selected = Array.isArray((editingDeity as any).linkedCategoryIds) && (editingDeity as any).linkedCategoryIds.includes(sid);
+                            return (
+                              <button
+                                key={sid}
+                                type="button"
+                                onClick={() => {
+                                  const prev: any[] = Array.isArray((editingDeity as any).linkedCategoryIds) ? (editingDeity as any).linkedCategoryIds : [];
+                                  const next = selected ? prev.filter((id) => id !== sid) : [...prev, sid];
+                                  setEditingDeity({ ...editingDeity, linkedCategoryIds: next } as any);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected
+                                    ? 'bg-[#FFB300] text-black border-[#FFB300]'
+                                    : 'bg-[#1A1A1A] text-gray-300 border-[#2C2C2C] hover:border-amber-500/40'
+                                  }`}
+                              >
+                                {svc.title || svc.slug}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C2C2C]">
