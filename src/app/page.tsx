@@ -1,6 +1,13 @@
 'use client';
 
 import { API_BASE_URL, API_ORIGIN } from '../config/apiConfig';
+import { adminFetch } from '../lib/adminApi';
+import LatestUpdatesCenter from '../components/LatestUpdatesCenter';
+import { DharmaKarthaManager } from './components/DharmaKarthaManager';
+import { PoojaBookingsManager } from './components/PoojaBookingsManager';
+import { M5PaymentsAndKycManager } from './components/M5PaymentsAndKycManager';
+import { M6TempleOperationsManager } from './components/M6TempleOperationsManager';
+import { adminT, AdminLang } from '../lib/adminI18n';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FolderTree,
@@ -66,7 +73,9 @@ import {
   Info,
   Phone,
   Mail,
-  LogIn
+  LogIn,
+  Table,
+  LayoutGrid
 } from 'lucide-react';
 import { SplashScreenManager } from './components/SplashScreenManager';
 import { RichTextEditor } from './components/RichTextEditor';
@@ -75,9 +84,15 @@ import { TranslationModal, FieldDefinition } from './components/TranslationModal
 
 interface DeityItem {
   id: string;
+  slug?: string;
   name: string;
+  englishName?: string;
+  teluguName?: string;
   alternateName?: string;
-  category: 'God' | 'Goddess' | 'Avatar' | 'Cosmic Form' | string;
+  category: string;
+  deityType?: string;
+  devotionalServices?: string[];
+  linkedCategoryIds?: string[];
   vahana?: string;
   moolaMantra?: string;
   primaryTemple?: string;
@@ -131,7 +146,13 @@ interface SubcategoryItem {
   description: string;
   displayOrder?: number;
   isAudio?: boolean;
+  status?: string;
+  isActive?: boolean;
+  typesCount?: number;
   imageUrl?: string;
+  image?: string;
+  deityId?: string;
+  deityName?: string;
 }
 
 interface ParentLookupItem {
@@ -152,6 +173,9 @@ interface FullCategoryDetail {
   isSubcategory?: boolean;
   isType?: boolean;
   isPublished?: boolean;
+  status?: string;
+  isActive?: boolean;
+  typesCount?: number;
   sacredText?: string | null;
   meaning?: string | null;
   parentId?: number | string | null;
@@ -223,6 +247,20 @@ interface AppUserItem {
   fullName?: string;
   email?: string;
   preferredLang: string;
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  rashiId?: number | null;
+  rashiName?: string | null;
+  nakshatraId?: number | null;
+  nakshatraName?: string | null;
+  profileImageUrl?: string | null;
+  addressLine?: string | null;
+  state?: string | null;
+  district?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  devotionalUpdatesEnabled?: boolean;
+  profileOnboardingStatus?: string;
   isSuspended: boolean;
   isDeleted?: boolean;
   deletedAt?: string;
@@ -230,6 +268,7 @@ interface AppUserItem {
   deletionRequestedAt?: string;
   deletionReason?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 interface AuditLogItem {
@@ -273,13 +312,13 @@ const resolveLogoDisplayUrl = (url?: string) => {
 };
 
 const resolveDeityImageUrl = (url?: string) => {
-  if (!url || !url.trim()) return 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
+  if (!url || !url.trim()) return '';
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) return url;
   if (url.startsWith('/uploads') || url.startsWith('uploads/')) {
     return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
   }
   if (url.startsWith('/')) {
-    return `https://saranamayyappa.in${url}`;
+    return `${API_ORIGIN}${url}`;
   }
   return url;
 };
@@ -305,7 +344,7 @@ const categoryArtworkMap: Record<string, string> = {
   'live-streams': '/images/categories/art-live-trans.png',
   live: '/images/categories/art-live-trans.png',
   panchangam: '/images/categories/art-panchangam-trans.png',
-  festivals: '/images/categories/art-stotras-trans.png',
+  festivals: '/images/categories/art-festivals-trans.png',
   temples: '/images/categories/art-temples-trans.png',
   donations: '/images/categories/art-donations-trans.png',
 };
@@ -317,6 +356,20 @@ const resolveArtworkUrl = (url?: string) => {
     return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
   }
   return url;
+};
+
+const stripHtml = (html: string | undefined | null): string => {
+  if (!html) return '';
+  return String(html)
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
 };
 
 const renderServiceIcon = (iconName: string) => {
@@ -334,6 +387,76 @@ const renderServiceIcon = (iconName: string) => {
   }
 };
 
+const renderStatusBadge = (status: string | undefined, isActive?: boolean) => {
+  const effective = status || (isActive !== false ? 'active' : 'inactive');
+  if (effective === 'active') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-950/70 border border-emerald-800/50 text-emerald-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+        <span>Active</span>
+      </span>
+    );
+  }
+  if (effective === 'coming_soon') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-950/70 border border-amber-700/60 text-amber-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+        <span>Coming Soon</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-gray-800/60 border border-gray-700/50 text-gray-400">
+      <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+      <span>Inactive</span>
+    </span>
+  );
+};
+
+const VALID_ADMIN_TABS = new Set([
+  'dashboard',
+  'cms',
+  'users',
+  'devotional_services',
+  'subcategories',
+  'content',
+  'temples',
+  'categories',
+  'gods',
+  'audio',
+  'temple_types',
+  'tickets',
+  'settings',
+  'soft_deleted_users',
+  'panchangam',
+  'festivals',
+  'splash',
+  'languages',
+  'audit',
+  'profile'
+]);
+
+const getStoredTab = (): string => {
+  if (typeof window === 'undefined') return 'dashboard';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlTab = params.get('tab');
+    if (urlTab && VALID_ADMIN_TABS.has(urlTab)) return urlTab;
+    const localTab = localStorage.getItem('ayyappa_admin_active_tab');
+    if (localTab && VALID_ADMIN_TABS.has(localTab)) return localTab;
+  } catch (_) { }
+  return 'dashboard';
+};
+
+const getStoredExpandedSection = (tab: string): 'cms' | 'users' | 'categories' | 'vidhanam' | 'audio' | null => {
+  if (tab === 'cms') return 'cms';
+  if (tab === 'users' || tab === 'soft_deleted_users') return 'users';
+  if (tab === 'categories' || tab === 'devotional_services' || tab === 'subcategories' || tab === 'temples') return 'categories';
+  if (tab === 'content' || tab === 'gods') return 'vidhanam';
+  if (tab === 'audio') return 'audio';
+  return null;
+};
+
 export default function EnterpriseSuperAdminDashboard() {
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -348,7 +471,7 @@ export default function EnterpriseSuperAdminDashboard() {
     try {
       const email = emailHint || adminProfile?.email || (typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('ayyappa_admin_profile') || '{}').email : '') || 'admin@ayyappa.org';
       if (!email) return;
-      const res = await fetch(`${API_BASE_URL}/admin/profile?email=${encodeURIComponent(email)}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/profile?email=${encodeURIComponent(email)}`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.email) {
@@ -366,6 +489,13 @@ export default function EnterpriseSuperAdminDashboard() {
 
   // Check auth synchronously on client mount before rendering anything
   useEffect(() => {
+    try {
+      const storedLogo = localStorage.getItem('ayyappa_admin_logo');
+      if (storedLogo) {
+        setAppLogoUrl(storedLogo);
+        setCustomLogoInput(storedLogo);
+      }
+    } catch (_) { }
     loadAppLogo();
     try {
       const token = localStorage.getItem('ayyappa_admin_token');
@@ -380,14 +510,31 @@ export default function EnterpriseSuperAdminDashboard() {
           } catch { }
         }
         loadAdminProfile();
+
+        const storedTab = getStoredTab();
+        if (storedTab && storedTab !== activeTab) {
+          setActiveTab(storedTab);
+        }
+        const storedSection = getStoredExpandedSection(storedTab);
+        if (storedSection) {
+          setExpandedSection(storedSection);
+        }
       } else {
         localStorage.removeItem('ayyappa_admin_token');
+        localStorage.removeItem('ayyappa_admin_refresh_token');
         localStorage.removeItem('ayyappa_admin_profile');
         setIsAuthenticated(false);
       }
     } catch { } finally {
       setIsAuthChecking(false);
     }
+
+    const onSessionExpired = () => {
+      setIsAuthenticated(false);
+      setAdminProfile(null);
+    };
+    window.addEventListener('ayyappa-admin-session-expired', onSessionExpired);
+    return () => window.removeEventListener('ayyappa-admin-session-expired', onSessionExpired);
   }, [loadAdminProfile]);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -413,12 +560,18 @@ export default function EnterpriseSuperAdminDashboard() {
 
   // Profile Edit State
   const [editFullName, setEditFullName] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
+  const [adminPwOtp, setAdminPwOtp] = useState('');
+  const [adminPwOtpSent, setAdminPwOtpSent] = useState(false);
+  const [adminPwOtpVerified, setAdminPwOtpVerified] = useState(false);
+  const [adminPwVerificationToken, setAdminPwVerificationToken] = useState('');
+  const [adminPwBusy, setAdminPwBusy] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  // Active Navigation Tab
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  // Active Navigation Tab (Persisted across reloads via URL query & localStorage)
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    return getStoredTab();
+  });
 
   // =========================================================
   // GODS & GODDESSES (DEITIES) MANAGEMENT STATE & HANDLERS
@@ -427,45 +580,135 @@ export default function EnterpriseSuperAdminDashboard() {
   const [deityCategoryFilter, setDeityCategoryFilter] = useState<string>('ALL');
   const [deitySearch, setDeitySearch] = useState<string>('');
   const [editingDeity, setEditingDeity] = useState<Partial<DeityItem> | null>(null);
+  const [viewingDeity, setViewingDeity] = useState<any | null>(null);
+  const [loadingViewingDeity, setLoadingViewingDeity] = useState<boolean>(false);
   const [isDeityModalOpen, setIsDeityModalOpen] = useState<boolean>(false);
 
-  const loadDeities = useCallback(async () => {
+  const handleViewDeity = async (deityId: string) => {
+    setLoadingViewingDeity(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/deities`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/deities/${encodeURIComponent(deityId)}?lang=${selectedLang || 'en'}`);
       if (res.ok) {
-        const data = await res.json();
-        if (data && data.data && Array.isArray(data.data)) {
-          setDeities(data.data);
+        const json = await res.json();
+        if (json?.data) {
+          setViewingDeity(json.data);
           return;
         }
       }
+      alert('Deity record not found in database.');
+    } catch (err) {
+      console.error('Failed to fetch deity record:', err);
+      alert('Failed to fetch deity record from API.');
+    } finally {
+      setLoadingViewingDeity(false);
+    }
+  };
+  const [deityPage, setDeityPage] = useState<number>(1);
+  const [deityLimit, setDeityLimit] = useState<number>(10);
+  const [deityTotal, setDeityTotal] = useState<number>(0);
+  const [deityTotalPages, setDeityTotalPages] = useState<number>(1);
+  const [deityCategories, setDeityCategories] = useState<string[]>([]);
+  const [deityTypes, setDeityTypes] = useState<string[]>([]);
+  const [isCustomDeityCategory, setIsCustomDeityCategory] = useState<boolean>(false);
+  const [isCustomDeityType, setIsCustomDeityType] = useState<boolean>(false);
+  const [selectedDeityIds, setSelectedDeityIds] = useState<string[]>([]);
+
+  const loadDeities = useCallback(async (
+    lang?: string,
+    page = deityPage,
+    limit = deityLimit,
+    search = deitySearch,
+    category = deityCategoryFilter,
+  ) => {
+    try {
+      const targetLang = lang || 'te';
+      const params = new URLSearchParams({
+        lang: targetLang,
+        page: String(page),
+        limit: String(limit),
+      });
+      if (search.trim()) params.set('search', search.trim());
+      if (category && category !== 'ALL') params.set('category', category);
+
+      const res = await adminFetch(`${API_BASE_URL}/admin/deities?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        const list = (data && Array.isArray(data.data)) ? data.data : (Array.isArray(data) ? data : []);
+        setDeities(list);
+        setDeityTotal(typeof data?.total === 'number' ? data.total : list.length);
+        setDeityTotalPages(typeof data?.totalPages === 'number' ? data.totalPages : 1);
+        if (Array.isArray(data?.categories)) {
+          setDeityCategories(data.categories);
+        } else {
+          const derived = Array.from(new Set(list.map((d: any) => (d.category || '').trim()).filter(Boolean))) as string[];
+          if (derived.length > 0) setDeityCategories(derived);
+        }
+        if (Array.isArray(data?.deityTypes)) {
+          setDeityTypes(data.deityTypes);
+        } else {
+          const derivedTypes = Array.from(new Set(list.map((d: any) => (d.deityType || '').trim()).filter(Boolean))) as string[];
+          if (derivedTypes.length > 0) setDeityTypes(derivedTypes);
+        }
+        return list;
+      }
       setDeities([]);
+      setDeityTotal(0);
+      setDeityTotalPages(1);
     } catch (err) {
       console.error('Failed to load deities from DB:', err);
       setDeities([]);
+      setDeityTotal(0);
+      setDeityTotalPages(1);
     }
-  }, []);
+    return [];
+  }, [deityPage, deityLimit, deitySearch, deityCategoryFilter]);
 
   const handleOpenCreateDeity = () => {
+    setIsCustomDeityCategory(false);
+    setIsCustomDeityType(false);
+    if (devotionalServices.length === 0) {
+      loadCategoryServices(1, '', 'all', 50);
+    }
     setEditingDeity({
       id: '',
       name: '',
-      alternateName: '',
-      category: 'God',
-      vahana: '',
-      moolaMantra: '',
-      primaryTemple: '',
+      deityType: '',
+      devotionalServices: [],
       description: '',
-      imageUrl: '/images/temples/banner-sabarimala-hd.png',
-      displayOrder: (deities.length + 1),
+      imageUrl: '',
+      displayOrder: (deityTotal || deities.length) + 1,
       isActive: true,
     });
     setIsDeityModalOpen(true);
   };
 
-  const handleOpenEditDeity = (deity: DeityItem) => {
-    setEditingDeity({ ...deity });
-    setIsDeityModalOpen(true);
+  const handleOpenEditDeity = async (deity: DeityItem) => {
+    setIsCustomDeityCategory(false);
+    setIsCustomDeityType(false);
+    if (devotionalServices.length === 0) {
+      loadCategoryServices(1, '', 'all', 50);
+    }
+    setLoading(true);
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/deities/${encodeURIComponent(deity.id)}?lang=${selectedLang || 'en'}&_t=${Date.now()}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) {
+          setEditingDeity({
+            ...json.data,
+            devotionalServices: Array.isArray(json.data.devotionalServices) ? json.data.devotionalServices : (Array.isArray(json.data.linkedCategoryIds) ? json.data.linkedCategoryIds : (Array.isArray(deity.devotionalServices) ? deity.devotionalServices : (Array.isArray(deity.linkedCategoryIds) ? deity.linkedCategoryIds : []))),
+          });
+          setIsDeityModalOpen(true);
+          return;
+        }
+      }
+      alert('Failed to load deity record from database.');
+    } catch (err) {
+      console.error('Failed to load deity for edit:', err);
+      alert('Network error loading deity record.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDeityImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -500,10 +743,12 @@ export default function EnterpriseSuperAdminDashboard() {
         : `${API_BASE_URL}/admin/deities`;
       const method = isExisting ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      const { category: _omitCategory, ...rawPayload } = editingDeity as any;
+      const deityPayload = { ...rawPayload, linkedCategoryIds: Array.isArray(rawPayload.devotionalServices) ? rawPayload.devotionalServices : [] };
+      const res = await adminFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingDeity),
+        body: JSON.stringify(deityPayload),
       });
 
       if (res.ok) {
@@ -527,7 +772,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!window.confirm('Are you sure you want to remove this Deity entry?')) return;
     try {
       setLoading(true);
-      await fetch(`${API_BASE_URL}/admin/deities/${id}`, { method: 'DELETE' });
+      await adminFetch(`${API_BASE_URL}/admin/deities/${id}`, { method: 'DELETE' });
     } catch { }
     setDeities(prev => prev.filter(d => d.id !== id));
     setNotification('Deity entry removed successfully.');
@@ -538,7 +783,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleToggleDeityStatus = async (deity: DeityItem) => {
     const updated = { ...deity, isActive: !deity.isActive };
     try {
-      await fetch(`${API_BASE_URL}/admin/deities/${deity.id}`, {
+      await adminFetch(`${API_BASE_URL}/admin/deities/${deity.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: updated.isActive }),
@@ -547,6 +792,37 @@ export default function EnterpriseSuperAdminDashboard() {
     setDeities(prev => prev.map(d => d.id === deity.id ? updated : d));
     setNotification(`Deity status updated to ${updated.isActive ? 'Active' : 'Inactive'}.`);
     setTimeout(() => setNotification(null), 3000);
+  };
+
+  const handleQuickDeityImageUpload = async (deity: DeityItem, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const base64Data = ev.target?.result as string;
+      if (!base64Data) return;
+      try {
+        setLoading(true);
+        const res = await adminFetch(`${API_BASE_URL}/admin/deities/${encodeURIComponent(deity.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageUrl: base64Data }),
+        });
+        if (res.ok) {
+          setNotification('Deity thumbnail updated successfully.');
+          setTimeout(() => setNotification(null), 3500);
+          loadDeities();
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          alert(errJson.message || 'Failed to update deity thumbnail.');
+        }
+      } catch (err: any) {
+        alert(err.message || 'Network error updating deity thumbnail.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const [pageMode, setPageMode] = useState<'LIST' | 'EDIT_CATEGORY' | 'VIEW_CATEGORY' | 'EDIT_SUBCATEGORY' | 'EDIT_TYPE'>('LIST');
@@ -561,14 +837,38 @@ export default function EnterpriseSuperAdminDashboard() {
   const [selectedSubcategoryIds, setSelectedSubcategoryIds] = useState<string[]>([]);
   const [selectedTypeIds, setSelectedTypeIds] = useState<number[]>([]);
   const [selectedParentCategoryFilter, setSelectedParentCategoryFilter] = useState<string>('all');
+  const [subcategoryStatusFilter, setSubcategoryStatusFilter] = useState<string>('all');
+  const [subSearch, setSubSearch] = useState<string>('');
+  const [subFormStatus, setSubFormStatus] = useState<string>('active');
+  const [typeFormStatus, setTypeFormStatus] = useState<string>('active');
+  const [typeStatusFilter, setTypeStatusFilter] = useState<string>('all');
   const [selectedSubcategoryForTypes, setSelectedSubcategoryForTypes] = useState<string>('all');
+  const [subcategoriesTypeCounts, setSubcategoriesTypeCounts] = useState<{ [key: string]: number }>({});
   const [parentLookupList, setParentLookupList] = useState<ParentLookupItem[]>([]);
   const parentLookupListRef = useRef<ParentLookupItem[]>([]);
+  const [parentCategoryCounts, setParentCategoryCounts] = useState<{ [key: string]: number }>({
+    'pooja': 76,
+    'pooja-vidhanam': 76,
+    'stotras': 43,
+    'divine-stotras': 43,
+    'slokas': 11,
+    'daily-slokas': 11,
+    'songs': 27,
+    'bhajans': 27,
+    'live-streams': 0,
+    'darshan': 0,
+    'panchangam': 0,
+    'festivals': 0,
+    'temples': 0,
+    'donations': 0,
+    'annadanam': 0
+  });
   const [isSubModalOpen, setIsSubModalOpen] = useState(false);
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [subFormTitle, setSubFormTitle] = useState('');
   const [subFormSlug, setSubFormSlug] = useState('');
   const [subFormParentId, setSubFormParentId] = useState<number | ''>('');
+  const [subFormDeityId, setSubFormDeityId] = useState<string>('ayyappa');
   const [subFormDescription, setSubFormDescription] = useState('');
   const [subFormImageUrl, setSubFormImageUrl] = useState('');
 
@@ -601,16 +901,32 @@ export default function EnterpriseSuperAdminDashboard() {
   const [users, setUsers] = useState<AppUserItem[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<AppUserItem[]>([]);
   const [softDeletedUsers, setSoftDeletedUsers] = useState<AppUserItem[]>([]);
-  const [userSubTab, setUserSubTab] = useState<'all' | 'requests'>('all');
+  const [userSubTab, setUserSubTab] = useState<'all' | 'requests'>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        const val = p.get('user_subtitle') || localStorage.getItem('ayyappa_admin_user_subtitle');
+        if (val === 'deletion_requests') return 'requests';
+      } catch (_) { }
+    }
+    return 'all';
+  });
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
 
   // Dedicated Dynamic Dharma Kartha Records State
   const [dharmaKarthas, setDharmaKarthas] = useState<any[]>([]);
   const [dkLoading, setDkLoading] = useState(false);
   const [dkSearch, setDkSearch] = useState('');
+  const [dkPage, setDkPage] = useState<number>(1);
+  const [dkLimit, setDkLimit] = useState<number>(10);
+  const [dkTotal, setDkTotal] = useState<number>(0);
+  const [dkTotalPages, setDkTotalPages] = useState<number>(1);
+  const [dkAccountStatusFilter, setDkAccountStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [userAccountStatusFilter, setUserAccountStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [selectedDkRecord, setSelectedDkRecord] = useState<any | null>(null);
   const [selectedDkTempleIndex, setSelectedDkTempleIndex] = useState(0);
-  const [activeDkDetailTab, setActiveDkDetailTab] = useState<'about' | 'speciality' | 'contact' | 'timings' | 'events' | 'festivals' | 'gallery'>('about');
+  const [dkPageTab, setDkPageTab] = useState<'personal' | 'temple'>('personal');
+  const [activeDkDetailTab, setActiveDkDetailTab] = useState<'about' | 'speciality' | 'contact' | 'timings' | 'events' | 'festivals' | 'gallery' | 'temple_type'>('about');
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
   // Server-side Controls
@@ -619,16 +935,18 @@ export default function EnterpriseSuperAdminDashboard() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [selectedLang, setSelectedLang] = useState('en');
-  const [tickerText, setTickerText] = useState('');
-  const [appLogoUrl, setAppLogoUrl] = useState<string>(() => {
+  const [selectedLang, setSelectedLang] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       try {
-        return localStorage.getItem('ayyappa_admin_logo') || '';
-      } catch { }
+        const p = new URLSearchParams(window.location.search);
+        const l = p.get('lang') || localStorage.getItem('ayyappa_admin_lang');
+        if (l) return l;
+      } catch (_) { }
     }
-    return '';
+    return 'te';
   });
+  const [tickerText, setTickerText] = useState('');
+  const [appLogoUrl, setAppLogoUrl] = useState<string>('');
   const [customLogoInput, setCustomLogoInput] = useState('');
   const [isUpdatingLogo, setIsUpdatingLogo] = useState(false);
 
@@ -663,10 +981,15 @@ export default function EnterpriseSuperAdminDashboard() {
   const [isTicketModalOpen, setIsTicketModalOpen] = useState(false);
   const [isUpdatingTicket, setIsUpdatingTicket] = useState(false);
 
-  // Devotional Services State (strictly fetched from DB via API, zero mock/fake data)
+  // Devotional Services State (strictly fetched from DB via API with server-side search, filter, pagination)
   const [devotionalServices, setDevotionalServices] = useState<any[]>([]);
   const [loadingServices, setLoadingServices] = useState<boolean>(false);
   const [serviceSearch, setServiceSearch] = useState<string>('');
+  const [serviceStatusFilter, setServiceStatusFilter] = useState<'all' | 'active' | 'coming_soon' | 'inactive'>('all');
+  const [servicePage, setServicePage] = useState<number>(1);
+  const [serviceLimit, setServiceLimit] = useState<number>(10);
+  const [serviceTotalPages, setServiceTotalPages] = useState<number>(1);
+  const [serviceTotalCount, setServiceTotalCount] = useState<number>(9);
   const [selectedViewService, setSelectedViewService] = useState<any | null>(null);
   const [isViewServiceModalOpen, setIsViewServiceModalOpen] = useState(false);
   const [editingCategoryService, setEditingCategoryService] = useState<any | null>(null);
@@ -711,8 +1034,8 @@ export default function EnterpriseSuperAdminDashboard() {
     officePhone: '',
     officialEmail: '',
     officialWebsite: '',
-    morningTimings: '03:00 AM – 01:00 PM',
-    eveningTimings: '03:00 PM – 11:00 PM',
+    morningTimings: '03:00 AM â€“ 01:00 PM',
+    eveningTimings: '03:00 PM â€“ 11:00 PM',
     phone: '',
     email: '',
     website: '',
@@ -761,20 +1084,135 @@ export default function EnterpriseSuperAdminDashboard() {
   const [formDescription, setFormDescription] = useState('');
 
   // CMS Editor State
-  const [selectedCmsKey, setSelectedCmsKey] = useState<string>('about_us');
+  const [selectedCmsKey, setSelectedCmsKey] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        return p.get('cms_key') || localStorage.getItem('ayyappa_admin_cms_key') || 'about_us';
+      } catch (_) { }
+    }
+    return 'about_us';
+  });
   const [cmsEditTitle, setCmsEditTitle] = useState('');
   const [cmsEditContent, setCmsEditContent] = useState('');
   const [isSavingCms, setIsSavingCms] = useState(false);
 
   // Accordion State: Only one section can be expanded at a time
-  const [expandedSection, setExpandedSection] = useState<'cms' | 'users' | 'categories' | 'vidhanam' | 'audio' | null>('cms');
+  const [expandedSection, setExpandedSection] = useState<'cms' | 'users' | 'categories' | 'vidhanam' | 'audio' | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const tab = getStoredTab();
+        const section = getStoredExpandedSection(tab);
+        if (section) return section;
+      } catch (_) { }
+    }
+    return 'cms';
+  });
 
   // Sidebar Subtitle States
-  const [selectedUserSubtitle, setSelectedUserSubtitle] = useState<'devotees' | 'dharma_karthas'>('devotees');
-  const [selectedCategorySubtitle, setSelectedCategorySubtitle] = useState<'devotional_services' | 'subcategories' | 'temples' | 'poojas' | 'events'>('devotional_services');
-  const [selectedVidhanamSubtitle, setSelectedVidhanamSubtitle] = useState<'gods' | 'slokas' | 'astothrams' | 'stotras'>('gods');
-  const [selectedMusicSubtitle, setSelectedMusicSubtitle] = useState<'bhajans' | 'slogans' | 'aarti'>('bhajans');
+  const [selectedUserSubtitle, setSelectedUserSubtitle] = useState<'devotees' | 'dharma_karthas' | 'deletion_requests' | 'soft_deleted'>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        const val = p.get('user_subtitle') || localStorage.getItem('ayyappa_admin_user_subtitle');
+        if (val === 'devotees' || val === 'dharma_karthas' || val === 'deletion_requests' || val === 'soft_deleted') return val;
+      } catch (_) { }
+    }
+    return 'devotees';
+  });
+
+  const [selectedCategorySubtitle, setSelectedCategorySubtitle] = useState<'devotional_services' | 'subcategories' | 'temples' | 'poojas' | 'events'>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        const val = p.get('category_subtitle') || localStorage.getItem('ayyappa_admin_category_subtitle');
+        if (val === 'devotional_services' || val === 'subcategories' || val === 'temples' || val === 'poojas' || val === 'events') return val;
+      } catch (_) { }
+    }
+    return 'devotional_services';
+  });
+
+  const [selectedVidhanamSubtitle, setSelectedVidhanamSubtitle] = useState<'gods' | 'slokas' | 'astothrams' | 'stotras'>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        const val = p.get('vidhanam_subtitle') || localStorage.getItem('ayyappa_admin_vidhanam_subtitle');
+        if (val === 'gods' || val === 'slokas' || val === 'astothrams' || val === 'stotras') return val;
+      } catch (_) { }
+    }
+    return 'gods';
+  });
+
+  const [selectedMusicSubtitle, setSelectedMusicSubtitle] = useState<'bhajans' | 'slogans' | 'aarti'>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        const val = p.get('music_subtitle') || localStorage.getItem('ayyappa_admin_music_subtitle');
+        if (val === 'bhajans' || val === 'slogans' || val === 'aarti') return val;
+      } catch (_) { }
+    }
+    return 'bhajans';
+  });
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+
+  // Synchronize current page and tab to URL query & localStorage so page refresh stays on current page
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isAuthenticated) return;
+    try {
+      localStorage.setItem('ayyappa_admin_active_tab', activeTab);
+      localStorage.setItem('ayyappa_admin_lang', selectedLang);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', activeTab);
+      url.searchParams.set('lang', selectedLang);
+
+      if (activeTab === 'cms' && selectedCmsKey) {
+        url.searchParams.set('cms_key', selectedCmsKey);
+        localStorage.setItem('ayyappa_admin_cms_key', selectedCmsKey);
+      } else {
+        url.searchParams.delete('cms_key');
+      }
+
+      if (activeTab === 'categories' && selectedCategorySubtitle) {
+        url.searchParams.set('category_subtitle', selectedCategorySubtitle);
+        localStorage.setItem('ayyappa_admin_category_subtitle', selectedCategorySubtitle);
+      } else {
+        url.searchParams.delete('category_subtitle');
+      }
+
+      if (activeTab === 'content' && selectedVidhanamSubtitle) {
+        url.searchParams.set('vidhanam_subtitle', selectedVidhanamSubtitle);
+        localStorage.setItem('ayyappa_admin_vidhanam_subtitle', selectedVidhanamSubtitle);
+      } else {
+        url.searchParams.delete('vidhanam_subtitle');
+      }
+
+      if (activeTab === 'users' && selectedUserSubtitle) {
+        url.searchParams.set('user_subtitle', selectedUserSubtitle);
+        localStorage.setItem('ayyappa_admin_user_subtitle', selectedUserSubtitle);
+      } else {
+        url.searchParams.delete('user_subtitle');
+      }
+
+      if (activeTab === 'audio' && selectedMusicSubtitle) {
+        url.searchParams.set('music_subtitle', selectedMusicSubtitle);
+        localStorage.setItem('ayyappa_admin_music_subtitle', selectedMusicSubtitle);
+      } else {
+        url.searchParams.delete('music_subtitle');
+      }
+
+      window.history.replaceState(null, '', url.toString());
+    } catch (_) { }
+  }, [
+    activeTab,
+    selectedLang,
+    selectedCmsKey,
+    selectedCategorySubtitle,
+    selectedVidhanamSubtitle,
+    selectedUserSubtitle,
+    selectedMusicSubtitle,
+    isAuthenticated
+  ]);
 
   // Sync CMS Editor fields when active tab or selected key changes
   useEffect(() => {
@@ -791,7 +1229,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!selectedCmsKey) return;
     setIsSavingCms(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/cms`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/cms`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -926,7 +1364,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
     setIsLoggingIn(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/auth/login`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password: loginPassword })
@@ -951,7 +1389,10 @@ export default function EnterpriseSuperAdminDashboard() {
       setActiveTab('dashboard');
       setExpandedSection(null);
       if (typeof window !== 'undefined') {
-        localStorage.setItem('ayyappa_admin_token', data.token);
+        localStorage.setItem('ayyappa_admin_token', data.accessToken || data.token);
+        if (data.refreshToken) {
+          localStorage.setItem('ayyappa_admin_refresh_token', data.refreshToken);
+        }
         localStorage.setItem('ayyappa_admin_profile', JSON.stringify(data.admin));
       }
       setNotification(`Welcome back, ${data.admin.fullName}!`);
@@ -966,7 +1407,7 @@ export default function EnterpriseSuperAdminDashboard() {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('ayyappa_admin_token') : null;
       if (token) {
-        await fetch(`${API_BASE_URL}/admin/auth/logout`, {
+        await adminFetch(`${API_BASE_URL}/admin/auth/logout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ token })
@@ -977,9 +1418,22 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setIsAuthenticated(false);
     setLoginPassword('');
+    setActiveTab('dashboard');
     if (typeof window !== 'undefined') {
       localStorage.removeItem('ayyappa_admin_token');
+      localStorage.removeItem('ayyappa_admin_refresh_token');
       localStorage.removeItem('ayyappa_admin_profile');
+      localStorage.removeItem('ayyappa_admin_active_tab');
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('tab');
+        url.searchParams.delete('cms_key');
+        url.searchParams.delete('category_subtitle');
+        url.searchParams.delete('vidhanam_subtitle');
+        url.searchParams.delete('user_subtitle');
+        url.searchParams.delete('music_subtitle');
+        window.history.replaceState(null, '', url.toString());
+      } catch (_) { }
     }
     setNotification('You have logged out securely. Backend session revoked.');
   };
@@ -987,7 +1441,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/profile`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: adminProfile.id, fullName: editFullName })
@@ -1004,33 +1458,99 @@ export default function EnterpriseSuperAdminDashboard() {
     }
   };
 
+  const handleSendAdminPasswordOtp = async () => {
+    setAdminPwBusy(true);
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/profile/send-password-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: adminProfile.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setAdminPwOtpSent(true);
+        setAdminPwOtpVerified(false);
+        setAdminPwVerificationToken('');
+        setAdminPwOtp('');
+        setNotification(data.message || `Verification OTP sent to ${adminProfile.email}.`);
+      } else {
+        alert(data.message || 'Failed to send verification OTP.');
+      }
+    } catch {
+      alert('Network error sending verification OTP.');
+    } finally {
+      setAdminPwBusy(false);
+    }
+  };
+
+  const handleVerifyAdminPasswordOtp = async () => {
+    if (adminPwOtp.trim().length !== 6) {
+      alert('Please enter the 6-digit email OTP.');
+      return;
+    }
+    setAdminPwBusy(true);
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/profile/verify-password-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: adminProfile.id, otp: adminPwOtp.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.verified && data.verificationToken) {
+        setAdminPwOtpVerified(true);
+        setAdminPwVerificationToken(data.verificationToken);
+        setNotification(data.message || 'Email OTP verified. You can now update your password.');
+      } else {
+        alert(data.message || 'Invalid or expired OTP.');
+      }
+    } catch {
+      alert('Network error verifying OTP.');
+    } finally {
+      setAdminPwBusy(false);
+    }
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!adminPwOtpVerified || !adminPwVerificationToken) {
+      alert('Please verify your email with OTP first.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      alert('New password must be at least 8 characters long.');
+      return;
+    }
     if (newPassword !== confirmPassword) {
       alert('New passwords do not match');
       return;
     }
+    setAdminPwBusy(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/profile/change-password`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/profile/change-password`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: adminProfile.id,
-          currentPassword,
-          newPassword
+          verificationToken: adminPwVerificationToken,
+          newPassword,
         })
       });
       const data = await res.json();
       if (res.ok) {
-        setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
+        setAdminPwOtp('');
+        setAdminPwOtpSent(false);
+        setAdminPwOtpVerified(false);
+        setAdminPwVerificationToken('');
         setNotification('Password successfully rotated with Bcrypt 12 rounds encryption!');
       } else {
         alert(data.message || 'Password update failed');
       }
     } catch {
       alert('Error changing password');
+    } finally {
+      setAdminPwBusy(false);
     }
   };
 
@@ -1044,7 +1564,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (search) url.searchParams.set('search', search);
     if (audio) url.searchParams.set('isAudio', audio);
 
-    fetch(url.toString())
+    adminFetch(url.toString())
       .then(res => res.json())
       .then(res => {
         if (res.data) {
@@ -1058,41 +1578,180 @@ export default function EnterpriseSuperAdminDashboard() {
       .finally(() => setLoading(false));
   }, []);
 
-  // 2. Load Subcategories & Category Lookup
-  const loadParentLookup = useCallback((lang = 'en') => {
-    fetch(`${API_BASE_URL}/admin/categories?limit=100&lang=${lang}`)
+  // 2. Load Subcategories & Category Lookup (Strictly 9 Sanctum Parent Categories)
+  const sanitizeParentCategories = useCallback((rawList: any[]) => {
+    const CANONICAL_GROUP: { [k: string]: string } = {
+      'pooja': 'pooja', 'pooja-vidhanam': 'pooja',
+      'stotras': 'stotras', 'divine-stotras': 'stotras',
+      'slokas': 'slokas', 'daily-slokas': 'slokas',
+      'songs': 'songs', 'bhajans': 'songs',
+      'live-streams': 'live-streams', 'live-darshan': 'live-streams', 'darshan': 'live-streams',
+      'panchangam': 'panchangam',
+      'festivals': 'festivals', 'temple-festivals': 'festivals',
+      'temples': 'temples', 'sacred-temples': 'temples',
+      'donations': 'donations', 'annadanam': 'donations', 'annadanam-seva': 'donations'
+    };
+
+    const seen = new Set<string>();
+    const sanitized: any[] = [];
+
+    for (const item of rawList) {
+      const slug = (item.slug || '').toLowerCase().trim();
+      const title = (item.title || '').toLowerCase().trim();
+      // Exclude calendar dates / non-canonical entries
+      if (slug.includes('dates') || slug.includes('nakshatra') || slug.includes('opening')) continue;
+      if (title.includes('dates') || title.includes('nakshatra') || title.includes('opening')) continue;
+
+      const matchedKey = Object.keys(CANONICAL_GROUP).find(k => slug === k || slug.includes(k) || title.includes(k));
+      const group = matchedKey ? CANONICAL_GROUP[matchedKey] : null;
+      if (group) {
+        if (seen.has(group)) continue;
+        seen.add(group);
+        sanitized.push(item);
+      }
+    }
+
+    return sanitized.length > 0 ? sanitized : rawList;
+  }, []);
+
+  const computeDynamicCategoryCounts = useCallback((subList: any[]) => {
+    const counts: { [k: string]: number } = {
+      'pooja': 0,
+      'pooja-vidhanam': 0,
+      'stotras': 0,
+      'divine-stotras': 0,
+      'slokas': 0,
+      'daily-slokas': 0,
+      'songs': 0,
+      'bhajans': 0,
+      'live-streams': 0,
+      'darshan': 0,
+      'panchangam': 0,
+      'festivals': 0,
+      'temples': 0,
+      'donations': 0,
+      'annadanam': 0
+    };
+
+    const rootFamilyMap: { [id: number]: string } = {
+      113: 'pooja', 25: 'pooja', 120: 'pooja', 130: 'pooja', 26: 'pooja', 27: 'pooja', 28: 'pooja', 3: 'pooja', 117: 'pooja', 7: 'pooja', 6: 'pooja', 122: 'pooja', 229: 'pooja',
+      114: 'stotras', 21: 'stotras', 52: 'stotras', 4: 'stotras',
+      115: 'slokas',
+      116: 'songs', 2311: 'songs', 11: 'songs', 93: 'songs',
+      2312: 'live-streams',
+      2313: 'festivals',
+      2314: 'temples',
+      2315: 'donations'
+    };
+
+    for (const item of subList) {
+      const pid = Number(item.parentId);
+      const pslug = (item.parentSlug || '').toLowerCase();
+      const slug = (item.slug || '').toLowerCase();
+
+      if (rootFamilyMap[pid]) {
+        counts[rootFamilyMap[pid]]++;
+      } else if (pid === 113 || pslug.includes('pooja') || pslug.includes('vratha') || slug.includes('pooja') || slug.includes('vratham')) {
+        counts['pooja']++;
+      } else if (pid === 114 || pslug.includes('stotra') || slug.includes('stotra') || pslug.includes('ashtottar') || slug.includes('ashtottar')) {
+        counts['stotras']++;
+      } else if (pid === 115 || pslug.includes('sloka') || slug.includes('sloka')) {
+        counts['slokas']++;
+      } else if (pid === 116 || pid === 2311 || pslug.includes('song') || pslug.includes('bhajan') || pslug.includes('gosha') || pslug.includes('harathi') || slug.includes('bhajan') || slug.includes('song')) {
+        counts['songs']++;
+      } else if (pid === 2312 || pslug.includes('darshan') || pslug.includes('stream')) {
+        counts['live-streams']++;
+      } else if (pid === 6 || pslug.includes('panchang')) {
+        counts['panchangam']++;
+      } else if (pid === 2313 || pslug.includes('festiv')) {
+        counts['festivals']++;
+      } else if (pid === 2314 || pslug.includes('temple')) {
+        counts['temples']++;
+      } else if (pid === 2315 || pslug.includes('annadan') || pslug.includes('donat')) {
+        counts['donations']++;
+      }
+    }
+
+    counts['bhajans'] = counts['songs'];
+    counts['darshan'] = counts['live-streams'];
+    counts['annadanam'] = counts['donations'];
+    counts['pooja-vidhanam'] = counts['pooja'];
+    counts['divine-stotras'] = counts['stotras'];
+    counts['daily-slokas'] = counts['slokas'];
+
+    return counts;
+  }, []);
+
+  const loadParentLookup = useCallback((lang = 'te') => {
+    adminFetch(`${API_BASE_URL}/admin/categories/parents?lang=${lang}`)
       .then(res => res.json())
       .then(res => {
-        const list = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
+        const raw = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
+        const list = sanitizeParentCategories(raw);
         if (list.length > 0) {
           parentLookupListRef.current = list;
           setParentLookupList(list);
+
+          const countMap: { [k: string]: number } = {};
+          for (const item of list) {
+            if (item.subcategoriesCount !== undefined && item.subcategoriesCount > 0) {
+              const k = (item.slug || '').toLowerCase();
+              if (k.includes('pooja')) countMap['pooja'] = item.subcategoriesCount;
+              else if (k.includes('stotra')) countMap['stotras'] = item.subcategoriesCount;
+              else if (k.includes('sloka')) countMap['slokas'] = item.subcategoriesCount;
+              else if (k.includes('song') || k.includes('bhajan')) countMap['songs'] = item.subcategoriesCount;
+              else if (k.includes('darshan') || k.includes('stream')) countMap['live-streams'] = item.subcategoriesCount;
+              else if (k.includes('panchang')) countMap['panchangam'] = item.subcategoriesCount;
+              else if (k.includes('festiv')) countMap['festivals'] = item.subcategoriesCount;
+              else if (k.includes('temple')) countMap['temples'] = item.subcategoriesCount;
+              else if (k.includes('annadan') || k.includes('donat')) countMap['donations'] = item.subcategoriesCount;
+            }
+          }
+          if (Object.keys(countMap).length > 0) {
+            setParentCategoryCounts(prev => ({ ...prev, ...countMap }));
+          }
         }
       })
       .catch(() => {
-        fetch(`${API_BASE_URL}/admin/categories/parents?lang=${lang}`)
+        adminFetch(`${API_BASE_URL}/admin/categories?limit=100&lang=${lang}`)
           .then(r => r.json())
           .then(data => {
-            if (Array.isArray(data) && data.length > 0) {
-              parentLookupListRef.current = data;
-              setParentLookupList(data);
+            const raw = (data && Array.isArray(data.data)) ? data.data : (Array.isArray(data) ? data : []);
+            const list = sanitizeParentCategories(raw);
+            if (list.length > 0) {
+              parentLookupListRef.current = list;
+              setParentLookupList(list);
             }
           })
           .catch(() => { });
       });
-  }, []);
+
+    // Also fetch full subcategories list to guarantee dynamic counts
+    adminFetch(`${API_BASE_URL}/admin/subcategories?limit=500&lang=${lang}`)
+      .then(r => r.json())
+      .then(data => {
+        const items = data && Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
+        if (items.length > 0) {
+          const counts = computeDynamicCategoryCounts(items);
+          setParentCategoryCounts(counts);
+        }
+      })
+      .catch(() => { });
+  }, [sanitizeParentCategories, computeDynamicCategoryCounts]);
 
   const loadAllSubcategoriesList = useCallback((lang = 'en') => {
-    fetch(`${API_BASE_URL}/admin/subcategories?limit=500&lang=${lang}`)
+    adminFetch(`${API_BASE_URL}/admin/subcategories?limit=500&lang=${lang}`)
       .then(res => res.json())
       .then(res => {
         const list = res && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
         if (list.length > 0) {
           setAllSubcategoriesList(list);
+          const counts = computeDynamicCategoryCounts(list);
+          setParentCategoryCounts(counts);
         }
       })
       .catch(() => { });
-  }, []);
+  }, [computeDynamicCategoryCounts]);
 
   const resolveParentId = useCallback((keyOrId: string): string => {
     if (!keyOrId || keyOrId === 'all') return 'all';
@@ -1131,8 +1790,33 @@ export default function EnterpriseSuperAdminDashboard() {
     return found ? String(found.id) : keyOrId;
   }, [parentLookupList]);
 
-  const loadSubcategories = useCallback((pageNum = 1, search = '', lang = selectedLang, parentId = selectedParentCategoryFilter, currentLimit = subLimit) => {
+  // Dynamically compute and cache real-time Types counts for every Subcategory from DB
+  const loadSubcategoriesTypeCounts = useCallback(async () => {
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/content?limit=5000`);
+      const json = await res.json();
+      const items = json && Array.isArray(json.data) ? json.data : (Array.isArray(json) ? json : []);
+      const counts: Record<string, number> = {};
+      items.forEach((item: any) => {
+        if (item.categoryId) {
+          const key = String(item.categoryId);
+          counts[key] = (counts[key] || 0) + 1;
+        }
+        if (item.category?.id) {
+          const key = String(item.category.id);
+          counts[key] = (counts[key] || 0) + 1;
+        }
+        if (item.category?.slug) {
+          counts[item.category.slug] = (counts[item.category.slug] || 0) + 1;
+        }
+      });
+      setSubcategoriesTypeCounts(counts);
+    } catch (_) { }
+  }, []);
+
+  const loadSubcategories = useCallback((pageNum = 1, search = subSearch, lang = selectedLang, parentId = selectedParentCategoryFilter, currentLimit = subLimit, status = subcategoryStatusFilter) => {
     setLoading(true);
+    loadSubcategoriesTypeCounts();
     const url = new URL(`${API_BASE_URL}/admin/subcategories`);
     url.searchParams.set('page', String(pageNum));
     url.searchParams.set('limit', String(currentLimit));
@@ -1142,8 +1826,11 @@ export default function EnterpriseSuperAdminDashboard() {
       const resolved = resolveParentId(parentId);
       url.searchParams.set('parentId', resolved);
     }
+    if (status && status !== 'all') {
+      url.searchParams.set('status', status);
+    }
 
-    fetch(url.toString())
+    adminFetch(url.toString())
       .then(res => res.json())
       .then(res => {
         if (res && res.data) {
@@ -1161,18 +1848,19 @@ export default function EnterpriseSuperAdminDashboard() {
       })
       .catch(() => { })
       .finally(() => setLoading(false));
-  }, [selectedLang, selectedParentCategoryFilter, resolveParentId, subLimit]);
+  }, [selectedLang, selectedParentCategoryFilter, resolveParentId, subLimit, subcategoryStatusFilter, subSearch]);
 
   // 3. Load Devotional Content (Subcategory Types)
-  const loadDevotionalContent = useCallback((pageNum = 1, search = '', catId = selectedSubcategoryForTypes, currentLimit = typeLimit) => {
+  const loadDevotionalContent = useCallback((pageNum = 1, search = '', catId = selectedSubcategoryForTypes, currentLimit = typeLimit, status = typeStatusFilter) => {
     setLoading(true);
     const url = new URL(`${API_BASE_URL}/admin/content`);
     url.searchParams.set('page', String(pageNum));
     url.searchParams.set('limit', String(currentLimit));
     if (search && search.trim() !== '') url.searchParams.set('search', search.trim());
     if (catId && catId !== 'all') url.searchParams.set('categoryId', String(catId));
+    if (status && status !== 'all') url.searchParams.set('status', status);
 
-    fetch(url.toString())
+    adminFetch(url.toString())
       .then(res => res.json())
       .then(res => {
         if (res && res.data) {
@@ -1190,11 +1878,11 @@ export default function EnterpriseSuperAdminDashboard() {
       })
       .catch(() => { })
       .finally(() => setLoading(false));
-  }, [selectedSubcategoryForTypes, typeLimit]);
+  }, [selectedSubcategoryForTypes, typeLimit, typeStatusFilter]);
 
   // 4. Load Festivals & Live Panchangam
   const loadPanchangam = useCallback((city = 'Hyderabad', lang = 'en') => {
-    fetch(`${API_BASE_URL}/panchangam/day?city=${city}&lang=${lang}`)
+    adminFetch(`${API_BASE_URL}/panchangam/day?city=${city}&lang=${lang}`)
       .then(res => res.json())
       .then(data => setLivePanchangam(data))
       .catch(() => { });
@@ -1208,7 +1896,7 @@ export default function EnterpriseSuperAdminDashboard() {
     url.searchParams.set('month', String(month));
     url.searchParams.set('lang', lang);
 
-    fetch(url.toString())
+    adminFetch(url.toString())
       .then(res => res.json())
       .then(res => {
         if (res.data) setPanchangamEntries(res.data);
@@ -1276,7 +1964,7 @@ export default function EnterpriseSuperAdminDashboard() {
         ? `${API_BASE_URL}/admin/panchangam/entries/${panchangamForm.id}`
         : `${API_BASE_URL}/admin/panchangam/entries`;
 
-      const res = await fetch(endpoint, {
+      const res = await adminFetch(endpoint, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1303,7 +1991,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeletePanchangamOverride = async (id: number, dateStr: string) => {
     if (!confirm(`Are you sure you want to delete the custom override for ${dateStr}? This day will revert back to automatic astronomical calculation.`)) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/panchangam/entries/${id}`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/panchangam/entries/${id}`, {
         method: 'DELETE'
       });
       const data = await res.json();
@@ -1327,7 +2015,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (search && search.trim() !== '') url.searchParams.set('search', search.trim());
     if (year && year !== 'all') url.searchParams.set('year', year);
 
-    fetch(url.toString())
+    adminFetch(url.toString())
       .then(res => res.json())
       .then(res => {
         if (res.data) setFestivals(res.data);
@@ -1336,38 +2024,81 @@ export default function EnterpriseSuperAdminDashboard() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Load Devotional Services directly from /categories/services API
-  const loadCategoryServices = useCallback(async () => {
+  // Load Devotional Services directly from API with server-side pagination, search, status filter
+  const loadCategoryServices = useCallback(async (
+    pageNum = 1,
+    search = serviceSearch,
+    status = serviceStatusFilter,
+    currentLimit = serviceLimit
+  ) => {
     setLoadingServices(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/categories/services`);
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.data && Array.isArray(json.data) && json.data.length > 0) {
-          setDevotionalServices(json.data);
-          return;
-        }
-      }
-      const adminRes = await fetch(`${API_BASE_URL}/admin/category-services`);
+      // 1. Try admin endpoint first with query params
+      const adminUrl = new URL(`${API_BASE_URL}/admin/category-services`);
+      adminUrl.searchParams.set('page', String(pageNum));
+      adminUrl.searchParams.set('limit', String(currentLimit));
+      if (search && search.trim() !== '') adminUrl.searchParams.set('search', search.trim());
+      if (status && status !== 'all') adminUrl.searchParams.set('status', status);
+
+      const adminRes = await adminFetch(adminUrl.toString());
       if (adminRes.ok) {
         const adminJson = await adminRes.json();
-        if (adminJson?.data && Array.isArray(adminJson.data) && adminJson.data.length > 0) {
+        if (adminJson?.data && Array.isArray(adminJson.data)) {
           setDevotionalServices(adminJson.data);
+          if (adminJson.meta) {
+            setServiceTotalCount(adminJson.meta.totalRecords ?? adminJson.total ?? adminJson.data.length);
+            setServiceTotalPages(adminJson.meta.totalPages ?? 1);
+            setServicePage(adminJson.meta.page ?? pageNum);
+          } else {
+            setServiceTotalCount(adminJson.total ?? adminJson.data.length);
+            setServiceTotalPages(Math.ceil((adminJson.total ?? adminJson.data.length) / currentLimit) || 1);
+            setServicePage(pageNum);
+          }
           return;
         }
       }
+
+      // 2. Try categories/services endpoint
+      const url = new URL(`${API_BASE_URL}/categories/services`);
+      url.searchParams.set('page', String(pageNum));
+      url.searchParams.set('limit', String(currentLimit));
+      url.searchParams.set('lang', selectedLang);
+      if (search && search.trim() !== '') url.searchParams.set('search', search.trim());
+      if (status && status !== 'all') url.searchParams.set('status', status);
+
+      const res = await adminFetch(url.toString());
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data && Array.isArray(json.data)) {
+          setDevotionalServices(json.data);
+          if (json.meta) {
+            setServiceTotalCount(json.meta.totalRecords ?? json.count ?? json.data.length);
+            setServiceTotalPages(json.meta.totalPages ?? 1);
+            setServicePage(json.meta.page ?? pageNum);
+          } else {
+            setServiceTotalCount(json.count ?? json.total ?? json.data.length);
+            setServiceTotalPages(Math.ceil((json.count ?? json.total ?? json.data.length) / currentLimit) || 1);
+            setServicePage(pageNum);
+          }
+          return;
+        }
+      }
+
       setDevotionalServices([]);
+      setServiceTotalCount(0);
+      setServiceTotalPages(1);
+      setServicePage(1);
     } catch (e) {
       console.warn('Notice loading category services:', e);
       setDevotionalServices([]);
     } finally {
       setLoadingServices(false);
     }
-  }, []);
+  }, [serviceSearch, serviceStatusFilter, serviceLimit, selectedLang]);
 
   // 5. Load Audio
   const loadAudio = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/media/audio`)
+    adminFetch(`${API_BASE_URL}/admin/media/audio`)
       .then(res => res.json())
       .then(res => { if (res.data) setAudioList(res.data); })
       .catch(() => { });
@@ -1375,61 +2106,277 @@ export default function EnterpriseSuperAdminDashboard() {
 
   // 6. Load CMS
   const loadCms = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/cms`)
+    adminFetch(`${API_BASE_URL}/admin/cms`)
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setCmsPages(data); })
       .catch(() => { });
   }, []);
 
   const loadStats = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/dashboard/stats`)
+    adminFetch(`${API_BASE_URL}/admin/dashboard/stats`)
       .then(res => res.json())
       .then(data => setStats(data))
       .catch(() => { });
   }, []);
 
   const loadLanguages = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/languages`)
+    adminFetch(`${API_BASE_URL}/admin/languages`)
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setLanguages(data); })
       .catch(() => { });
   }, []);
 
-  const loadUsers = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/users?status=all`)
+  const [userPage, setUserPage] = useState<number>(1);
+  const [userLimit, setUserLimit] = useState<number>(10);
+  const [userTotal, setUserTotal] = useState<number>(0);
+  const [userTotalPages, setUserTotalPages] = useState<number>(1);
+  const [userSearch, setUserSearch] = useState<string>('');
+  const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
+  const [viewingUser, setViewingUser] = useState<AppUserItem | null>(null);
+  const [loadingViewingUser, setLoadingViewingUser] = useState<boolean>(false);
+  const [editingUser, setEditingUser] = useState<Partial<AppUserItem> | null>(null);
+  const [isSavingUser, setIsSavingUser] = useState<boolean>(false);
+  const [customerMasterOptions, setCustomerMasterOptions] = useState<{
+    rashis: any[];
+    nakshatras: any[];
+    languages: any[];
+    states: any[];
+  } | null>(null);
+
+  const loadUsers = useCallback((
+    page = userPage,
+    limit = userLimit,
+    search = userSearch,
+    accountStatus = userAccountStatusFilter,
+  ) => {
+    const params = new URLSearchParams({
+      status: 'active',
+      customerOnly: 'true',
+      page: String(page),
+      limit: String(limit),
+      lang: selectedLang || 'en',
+    });
+    if (search.trim()) params.set('search', search.trim());
+    if (accountStatus && accountStatus !== 'ALL') params.set('accountStatus', accountStatus);
+
+    adminFetch(`${API_BASE_URL}/admin/users?${params.toString()}`)
       .then(res => res.json())
-      .then(res => { if (res.data) setUsers(res.data); })
-      .catch(() => { });
-  }, []);
+      .then(res => {
+        if (Array.isArray(res.data)) {
+          setUsers(res.data);
+          setUserTotal(typeof res.meta?.totalRecords === 'number' ? res.meta.totalRecords : res.data.length);
+          setUserTotalPages(typeof res.meta?.totalPages === 'number' ? res.meta.totalPages : 1);
+        } else {
+          setUsers([]);
+          setUserTotal(0);
+          setUserTotalPages(1);
+        }
+      })
+      .catch(() => {
+        setUsers([]);
+        setUserTotal(0);
+        setUserTotalPages(1);
+      });
+  }, [userPage, userLimit, userSearch, userAccountStatusFilter, selectedLang]);
+
+  const handleViewCustomer = async (userId: number) => {
+    setLoadingViewingUser(true);
+    setEditingUser(null);
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${userId}?lang=${selectedLang || 'en'}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) {
+          setViewingUser(json.data);
+          return;
+        }
+      }
+      alert('Customer record not found in database.');
+    } catch {
+      alert('Failed to fetch customer record from API.');
+    } finally {
+      setLoadingViewingUser(false);
+    }
+  };
+
+  const handleEditCustomer = async (userId: number) => {
+    setLoading(true);
+    setViewingUser(null);
+    try {
+      const [userRes, masterRes] = await Promise.all([
+        adminFetch(`${API_BASE_URL}/admin/users/${userId}?lang=${selectedLang || 'en'}`),
+        adminFetch(`${API_BASE_URL}/master/profile-options?lang=${selectedLang || 'en'}`),
+      ]);
+      if (masterRes.ok) {
+        const masterJson = await masterRes.json();
+        if (masterJson?.data) {
+          setCustomerMasterOptions({
+            rashis: Array.isArray(masterJson.data.rashis) ? masterJson.data.rashis : [],
+            nakshatras: Array.isArray(masterJson.data.nakshatras) ? masterJson.data.nakshatras : [],
+            languages: Array.isArray(masterJson.data.languages) ? masterJson.data.languages : [],
+            states: Array.isArray(masterJson.data.states) ? masterJson.data.states : [],
+          });
+        }
+      }
+      if (userRes.ok) {
+        const userJson = await userRes.json();
+        if (userJson?.data) {
+          setEditingUser(userJson.data);
+          return;
+        }
+      }
+      alert('Customer record not found in database.');
+    } catch {
+      alert('Failed to load customer record from API.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser?.id) return;
+    setIsSavingUser(true);
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${editingUser.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editingUser),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        setNotification(json.message || 'Customer updated successfully.');
+        setTimeout(() => setNotification(null), 3500);
+        setEditingUser(null);
+        loadUsers(userPage, userLimit, userSearch);
+        loadDharmaKarthas(dkSearch);
+      } else {
+        alert(json.message || 'Failed to update customer.');
+      }
+    } catch {
+      alert('Network error updating customer.');
+    } finally {
+      setIsSavingUser(false);
+    }
+  };
+
+  const handleToggleUserAccountStatus = async (
+    userId: number,
+    nextInactive: boolean,
+    userType: 'DEVOTEE' | 'DHARMA_KARTHA' = 'DEVOTEE',
+  ) => {
+    setActionLoadingId(userId);
+    try {
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${userId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          id: userId,
+          userType,
+          status: nextInactive ? 'INACTIVE' : 'ACTIVE',
+          isSuspended: nextInactive,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        setNotification(json.message || `Account status updated to ${nextInactive ? 'Inactive' : 'Active'}.`);
+        setTimeout(() => setNotification(null), 3500);
+        setUsers((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, isSuspended: nextInactive } : u)),
+        );
+        setDharmaKarthas((prev) =>
+          prev.map((dk) => (dk.id === userId ? { ...dk, isSuspended: nextInactive } : dk)),
+        );
+        setViewingUser((prev) =>
+          prev && prev.id === userId ? { ...prev, isSuspended: nextInactive } : prev,
+        );
+        setSelectedDkRecord((prev: any) =>
+          prev && prev.id === userId ? { ...prev, isSuspended: nextInactive } : prev,
+        );
+      } else {
+        alert(json.message || 'Failed to update account status.');
+      }
+    } catch {
+      alert('Network error updating account status.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleBulkDeleteUsers = async () => {
+    if (selectedUserIds.length === 0) return;
+    if (!window.confirm(`Permanently delete ${selectedUserIds.length} selected customer record(s) from database?`)) return;
+    try {
+      setLoading(true);
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedUserIds }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
+        setNotification(json.message || 'Selected customers deleted.');
+        setTimeout(() => setNotification(null), 3500);
+        setSelectedUserIds([]);
+        loadUsers(1, userLimit, userSearch);
+        loadDharmaKarthas(dkSearch);
+        setUserPage(1);
+      } else {
+        alert(json.message || 'Failed to delete selected customers.');
+      }
+    } catch {
+      alert('Network error deleting customers.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const loadDeletionRequests = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/users/deletion-requests`)
+    adminFetch(`${API_BASE_URL}/admin/users/deletion-requests`)
       .then(res => res.json())
       .then(res => { if (res.data) setDeletionRequests(res.data); })
       .catch(() => { });
   }, []);
 
   const loadSoftDeletedUsers = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/users/soft-deleted`)
+    adminFetch(`${API_BASE_URL}/admin/users/soft-deleted`)
       .then(res => res.json())
       .then(res => { if (res.data) setSoftDeletedUsers(res.data); })
       .catch(() => { });
   }, []);
 
-  const loadDharmaKarthas = useCallback((searchQuery?: string) => {
+  const loadDharmaKarthas = useCallback((
+    searchQuery?: string,
+    page = dkPage,
+    limit = dkLimit,
+    accountStatus = dkAccountStatusFilter,
+  ) => {
     setDkLoading(true);
     const q = searchQuery !== undefined ? searchQuery : dkSearch;
-    const url = `${API_BASE_URL}/admin/dharma-karthas${q ? `?search=${encodeURIComponent(q)}` : ''}`;
-    fetch(url)
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+    });
+    if (q && q.trim()) params.set('search', q.trim());
+    if (accountStatus && accountStatus !== 'ALL') params.set('accountStatus', accountStatus);
+    const url = `${API_BASE_URL}/admin/dharma-karthas?${params.toString()}`;
+    adminFetch(url)
       .then(res => res.json())
       .then(res => {
         if (res.data && Array.isArray(res.data)) {
           setDharmaKarthas(res.data);
+          setDkTotal(typeof res.meta?.totalRecords === 'number' ? res.meta.totalRecords : res.data.length);
+          setDkTotalPages(typeof res.meta?.totalPages === 'number' ? res.meta.totalPages : 1);
+        } else {
+          setDharmaKarthas([]);
+          setDkTotal(0);
+          setDkTotalPages(1);
         }
       })
       .catch(() => { })
       .finally(() => setDkLoading(false));
-  }, [dkSearch]);
+  }, [dkSearch, dkPage, dkLimit, dkAccountStatusFilter]);
 
   const handleSoftDeleteUser = async (userId: number, userName?: string) => {
     if (!window.confirm(`Are you sure you want to SOFT-DELETE devotee account #${userId} (${userName || 'User'})? They will be deactivated and unable to log in.`)) {
@@ -1437,7 +2384,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setActionLoadingId(userId);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/soft-delete`, { method: 'POST' });
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${userId}/soft-delete`, { method: 'POST' });
       const json = await res.json();
       if (res.ok) {
         setNotification(json.message || 'User soft-deleted successfully.');
@@ -1461,7 +2408,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setActionLoadingId(userId);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/restore`, { method: 'POST' });
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${userId}/restore`, { method: 'POST' });
       const json = await res.json();
       if (res.ok) {
         setNotification(json.message || 'User restored successfully.');
@@ -1485,7 +2432,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setActionLoadingId(userId);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/dismiss-deletion-request`, { method: 'POST' });
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${userId}/dismiss-deletion-request`, { method: 'POST' });
       const json = await res.json();
       if (res.ok) {
         setNotification(json.message || 'Deletion request dismissed successfully.');
@@ -1504,12 +2451,12 @@ export default function EnterpriseSuperAdminDashboard() {
   };
 
   const handlePermanentDeleteUser = async (userId: number, userName?: string) => {
-    if (!window.confirm(`⚠️ PERMANENT PURGE WARNING!\n\nAre you sure you want to PERMANENTLY delete devotee #${userId} (${userName || 'User'}) from the database?\n\nThis will permanently purge their profile, bookmarks, and preferences. THIS ACTION CANNOT BE UNDONE!`)) {
+    if (!window.confirm(`âš ï¸ PERMANENT PURGE WARNING!\n\nAre you sure you want to PERMANENTLY delete devotee #${userId} (${userName || 'User'}) from the database?\n\nThis will permanently purge their profile, bookmarks, and preferences. THIS ACTION CANNOT BE UNDONE!`)) {
       return;
     }
     setActionLoadingId(userId);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/permanent-delete`, { method: 'DELETE' });
+      const res = await adminFetch(`${API_BASE_URL}/admin/users/${userId}/permanent-delete`, { method: 'DELETE' });
       const json = await res.json();
       if (res.ok) {
         setNotification(json.message || 'User permanently purged from database.');
@@ -1528,21 +2475,21 @@ export default function EnterpriseSuperAdminDashboard() {
   };
 
   const loadAuditLogs = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/audit-logs`)
+    adminFetch(`${API_BASE_URL}/admin/audit-logs`)
       .then(res => res.json())
       .then(res => { if (res.data) setAuditLogs(res.data); })
       .catch(() => { });
   }, []);
 
   const loadTicker = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/settings/ticker`)
+    adminFetch(`${API_BASE_URL}/admin/settings/ticker`)
       .then(res => res.json())
       .then(data => { if (data.ticker) setTickerText(data.ticker); })
       .catch(() => { });
   }, []);
 
   const loadAppLogo = useCallback(() => {
-    fetch(`${API_BASE_URL}/admin/settings/general`)
+    adminFetch(`${API_BASE_URL}/admin/settings/general`)
       .then(res => res.json())
       .then(res => {
         if (res.data) {
@@ -1578,7 +2525,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (status && status !== 'ALL') url.searchParams.set('status', status);
     if (search) url.searchParams.set('search', search);
 
-    fetch(url.toString())
+    adminFetch(url.toString())
       .then(res => res.json())
       .then(res => {
         if (res.data) {
@@ -1592,7 +2539,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
   const loadTempleTypes = useCallback(() => {
     setLoading(true);
-    fetch(`${API_BASE_URL}/admin/temple-types`)
+    adminFetch(`${API_BASE_URL}/admin/temple-types`)
       .then(res => res.json())
       .then(res => {
         if (res.data && Array.isArray(res.data)) {
@@ -1615,13 +2562,13 @@ export default function EnterpriseSuperAdminDashboard() {
     if (state && state !== 'ALL') url += `&state=${encodeURIComponent(state)}`;
 
     try {
-      let res = await fetch(url);
+      let res = await adminFetch(url);
       if (!res.ok) {
         url = `${API_BASE_URL}/temples?includeInactive=true&lang=${selectedLang}`;
         if (q && q.trim()) url += `&q=${encodeURIComponent(q.trim())}`;
         if (deity && deity !== 'ALL') url += `&deity=${encodeURIComponent(deity)}`;
         if (state && state !== 'ALL') url += `&state=${encodeURIComponent(state)}`;
-        res = await fetch(url);
+        res = await adminFetch(url);
       }
       const data = await res.json();
       if (data && data.success && Array.isArray(data.data)) {
@@ -1658,8 +2605,8 @@ export default function EnterpriseSuperAdminDashboard() {
       officePhone: '',
       officialEmail: '',
       officialWebsite: '',
-      morningTimings: '03:00 AM – 01:00 PM',
-      eveningTimings: '03:00 PM – 11:00 PM',
+      morningTimings: '03:00 AM â€“ 01:00 PM',
+      eveningTimings: '03:00 PM â€“ 11:00 PM',
       phone: '',
       email: '',
       website: '',
@@ -1706,8 +2653,8 @@ export default function EnterpriseSuperAdminDashboard() {
       officePhone: contact.phone || temple.officePhone || '',
       officialEmail: contact.email || temple.officialEmail || '',
       officialWebsite: contact.website || temple.officialWebsite || '',
-      morningTimings: timings.morning || '03:00 AM – 01:00 PM',
-      eveningTimings: timings.evening || '03:00 PM – 11:00 PM',
+      morningTimings: timings.morning || '03:00 AM â€“ 01:00 PM',
+      eveningTimings: timings.evening || '03:00 PM â€“ 11:00 PM',
       phone: contact.phone || temple.officePhone || '',
       email: contact.email || temple.officialEmail || '',
       website: contact.website || temple.officialWebsite || '',
@@ -1791,7 +2738,7 @@ export default function EnterpriseSuperAdminDashboard() {
         : `${API_BASE_URL}/admin/temples`;
       const method = editingTemple ? 'PUT' : 'POST';
 
-      let res = await fetch(url, {
+      let res = await adminFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1801,7 +2748,7 @@ export default function EnterpriseSuperAdminDashboard() {
         const fallbackUrl = editingTemple
           ? `${API_BASE_URL}/temples/${editingTemple.id}`
           : `${API_BASE_URL}/temples`;
-        res = await fetch(fallbackUrl, {
+        res = await adminFetch(fallbackUrl, {
           method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -1832,9 +2779,9 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteTemple = async (idOrSlug: string, name: string) => {
     if (!window.confirm(`Are you sure you want to permanently delete the sacred temple "${name}"?`)) return;
     try {
-      let res = await fetch(`${API_BASE_URL}/admin/temples/${idOrSlug}`, { method: 'DELETE' });
+      let res = await adminFetch(`${API_BASE_URL}/admin/temples/${idOrSlug}`, { method: 'DELETE' });
       if (!res.ok) {
-        res = await fetch(`${API_BASE_URL}/temples/${idOrSlug}`, { method: 'DELETE' });
+        res = await adminFetch(`${API_BASE_URL}/temples/${idOrSlug}`, { method: 'DELETE' });
       }
       const data = await res.json();
       if (data.success) {
@@ -1853,7 +2800,7 @@ export default function EnterpriseSuperAdminDashboard() {
     const newStatus = !temple.isActive;
     setTemplesList(prev => prev.map(t => (t.id === temple.id || t.slug === temple.id) ? { ...t, isActive: newStatus } : t));
     try {
-      await fetch(`${API_BASE_URL}/admin/temples/${temple.id}`, {
+      await adminFetch(`${API_BASE_URL}/admin/temples/${temple.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: newStatus }),
@@ -1884,12 +2831,22 @@ export default function EnterpriseSuperAdminDashboard() {
     reader.readAsDataURL(file);
   };
 
+  // Sync document language attributes for multi-language font switching (NTR for Indic, Poppins for English)
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = selectedLang;
+      document.documentElement.setAttribute('data-lang', selectedLang);
+      document.body.setAttribute('data-lang', selectedLang);
+    }
+  }, [selectedLang]);
+
   // 1. Initial global stats and lookups on authentication mount (runs once)
   useEffect(() => {
     if (!isAuthenticated) return;
     loadStats();
     loadParentLookup(selectedLang);
     loadAllSubcategoriesList(selectedLang);
+    loadDeities(selectedLang);
     loadLanguages();
     loadAppLogo();
     loadTicker();
@@ -1906,14 +2863,21 @@ export default function EnterpriseSuperAdminDashboard() {
       loadCategories(page, searchQuery, selectedLang, isAudioFilter);
     } else if (activeTab === 'subcategories') {
       loadSubcategories(1, searchQuery, selectedLang, selectedParentCategoryFilter);
+      loadParentLookup(selectedLang);
+      loadAllSubcategoriesList(selectedLang);
+      loadDeities(selectedLang);
+      loadSubcategoriesTypeCounts();
     } else if (activeTab === 'devotional_services') {
       loadCategoryServices();
+      loadAllSubcategoriesList(selectedLang);
+      loadParentLookup(selectedLang);
     } else if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) {
       loadAdminTemples();
     } else if (activeTab === 'content') {
       loadDevotionalContent(1, searchQuery);
       loadAllSubcategoriesList(selectedLang);
       loadParentLookup(selectedLang);
+      loadSubcategoriesTypeCounts();
     } else if (activeTab === 'festivals') {
       loadFestivals(1, searchQuery);
     } else if (activeTab === 'panchangam') {
@@ -1977,7 +2941,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleOpenViewCategory = async (id: string) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/categories/${id}?lang=${selectedLang}`);
+      const res = await adminFetch(`${API_BASE_URL}/categories/${id}?lang=${selectedLang}`);
       const data = await res.json();
       const payload = data.data || data;
       if (payload) {
@@ -2000,14 +2964,14 @@ export default function EnterpriseSuperAdminDashboard() {
     try {
       if (viewDetail.isType) {
         // Devotional Subcategory Type / Sacred Verse
-        const res = await fetch(`${API_BASE_URL}/admin/content/${viewDetail.id}?lang=${langCode}`);
+        const res = await adminFetch(`${API_BASE_URL}/admin/content/${viewDetail.id}?lang=${langCode}`);
         const json = await res.json();
         if (json && json.data) {
           const item = json.data;
           let parentDetails: any = null;
           if (item.categoryId) {
             try {
-              const pRes = await fetch(`${API_BASE_URL}/admin/subcategories/${item.categoryId}?lang=${langCode}`);
+              const pRes = await adminFetch(`${API_BASE_URL}/admin/subcategories/${item.categoryId}?lang=${langCode}`);
               const pJson = await pRes.json();
               if (pJson && pJson.data) parentDetails = pJson.data;
             } catch { }
@@ -2034,14 +2998,14 @@ export default function EnterpriseSuperAdminDashboard() {
         }
       } else if (viewDetail.isSubcategory || viewDetail.parentId) {
         // Devotional Subcategory
-        const res = await fetch(`${API_BASE_URL}/admin/subcategories/${viewDetail.id}?lang=${langCode}`);
+        const res = await adminFetch(`${API_BASE_URL}/admin/subcategories/${viewDetail.id}?lang=${langCode}`);
         const json = await res.json();
         if (json && json.data) {
           setViewDetail(json.data);
         }
       } else {
         // Master Category
-        const res = await fetch(`${API_BASE_URL}/categories/${viewDetail.id}?lang=${langCode}`);
+        const res = await adminFetch(`${API_BASE_URL}/categories/${viewDetail.id}?lang=${langCode}`);
         const json = await res.json();
         const data = json.data || json;
         if (data) {
@@ -2058,10 +3022,12 @@ export default function EnterpriseSuperAdminDashboard() {
   // Dynamic Language Switcher for Edit Subcategory (Fetches translation from DB via API; no mock fallback)
   const handleEditSubcategoryChangeLang = async (langCode: string) => {
     setSelectedLang(langCode);
+    loadParentLookup(langCode);
+    loadDeities(langCode);
     if (!editingSubId) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/subcategories/${editingSubId}?lang=${langCode}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/subcategories/${editingSubId}?lang=${langCode}`);
       const json = await res.json();
       if (json && json.data) {
         const data = json.data;
@@ -2092,7 +3058,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!editingTypeId) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/content/${editingTypeId}?lang=${langCode}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/content/${editingTypeId}?lang=${langCode}`);
       const json = await res.json();
       if (json && json.data) {
         const data = json.data;
@@ -2124,7 +3090,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!editingId) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/categories/${editingId}?lang=${langCode}`);
+      const res = await adminFetch(`${API_BASE_URL}/categories/${editingId}?lang=${langCode}`);
       const json = await res.json();
       const data = json.data || json;
       if (data) {
@@ -2149,7 +3115,7 @@ export default function EnterpriseSuperAdminDashboard() {
     setActiveViewTypeTab('all');
     try {
       // 1. First fetch dynamically from DB via subcategories detail API
-      const res = await fetch(`${API_BASE_URL}/admin/subcategories/${id}?lang=${selectedLang}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/subcategories/${id}?lang=${selectedLang}`);
       const json = await res.json();
       if (json && json.data) {
         setViewDetail(json.data);
@@ -2158,7 +3124,7 @@ export default function EnterpriseSuperAdminDashboard() {
         return;
       }
       // 2. Secondary fallback
-      const resCat = await fetch(`${API_BASE_URL}/categories/${id}?lang=${selectedLang}`);
+      const resCat = await adminFetch(`${API_BASE_URL}/categories/${id}?lang=${selectedLang}`);
       const dataCat = await resCat.json();
       const payloadCat = dataCat.data || dataCat;
       if (payloadCat) {
@@ -2177,7 +3143,7 @@ export default function EnterpriseSuperAdminDashboard() {
     setLoading(true);
     setActiveViewTypeTab('all');
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/content/${id}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/content/${id}`);
       const json = await res.json();
       if (json && json.data) {
         const item = json.data;
@@ -2186,7 +3152,7 @@ export default function EnterpriseSuperAdminDashboard() {
         let parentDetails: any = null;
         if (item.categoryId) {
           try {
-            const parentRes = await fetch(`${API_BASE_URL}/admin/subcategories/${item.categoryId}?lang=${selectedLang}`);
+            const parentRes = await adminFetch(`${API_BASE_URL}/admin/subcategories/${item.categoryId}?lang=${selectedLang}`);
             const parentJson = await parentRes.json();
             if (parentJson && parentJson.data) {
               parentDetails = parentJson.data;
@@ -2245,14 +3211,14 @@ export default function EnterpriseSuperAdminDashboard() {
 
     try {
       if (editingId) {
-        await fetch(`${API_BASE_URL}/admin/categories/${editingId}`, {
+        await adminFetch(`${API_BASE_URL}/admin/categories/${editingId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
         setNotification(`Category "${formTitle}" updated successfully.`);
       } else {
-        await fetch(`${API_BASE_URL}/admin/categories`, {
+        await adminFetch(`${API_BASE_URL}/admin/categories`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -2272,7 +3238,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteCategory = async (id: string, title: string) => {
     if (confirm(`Archive / Delete "${title}" (#${id})?\n\nThis will safely deactivate the category in MySQL without destroying sacred verses or offline audio.`)) {
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/categories/${id}`, { method: 'DELETE' });
+        const res = await adminFetch(`${API_BASE_URL}/admin/categories/${id}`, { method: 'DELETE' });
         const json = await res.json();
         if (!res.ok) {
           alert(`PROTECTED ACTION BLOCKED:\n\n${json.message}`);
@@ -2289,23 +3255,58 @@ export default function EnterpriseSuperAdminDashboard() {
   };
 
   // SUBCATEGORY & CHAPTER ACTIONS (Full Page Mode)
-  const handleOpenCreateSubcategory = (preselectedParentId?: any) => {
+  const handleOpenCreateSubcategory = async (preselectedParentId?: any) => {
     setEditingSubId(null);
     setSubFormTitle('');
     setSubFormSlug('');
-    let targetParent = preselectedParentId;
-    if (!targetParent && selectedParentCategoryFilter !== 'all') {
-      const match = parentLookupList.find(p => p.slug === selectedParentCategoryFilter || String(p.id) === String(selectedParentCategoryFilter));
-      if (match) targetParent = match.id;
-    }
-    if (!targetParent && parentLookupList.length > 0) {
-      targetParent = parentLookupList[0].id;
-    }
-    setSubFormParentId(targetParent || '');
     setSubFormDescription('');
     setSubFormImageUrl('');
     setIsSubModalOpen(true);
     setPageMode('EDIT_SUBCATEGORY');
+
+    let availableParents = parentLookupList;
+    let availableDeities = deities;
+
+    // Dynamically fetch latest Parent Categories & Gods / Goddesses directly from DB via API
+    try {
+      const [parentsRes, deitiesRes] = await Promise.all([
+        adminFetch(`${API_BASE_URL}/admin/categories/parents?lang=${selectedLang}`).then(r => r.json()).catch(() => null),
+        adminFetch(`${API_BASE_URL}/admin/deities?lang=${selectedLang}`).then(r => r.json()).catch(() => null)
+      ]);
+
+      if (parentsRes) {
+        const raw = Array.isArray(parentsRes.data) ? parentsRes.data : (Array.isArray(parentsRes) ? parentsRes : []);
+        const sanitized = sanitizeParentCategories(raw);
+        if (sanitized.length > 0) {
+          availableParents = sanitized;
+          setParentLookupList(sanitized);
+          parentLookupListRef.current = sanitized;
+        }
+      }
+      if (deitiesRes && Array.isArray(deitiesRes.data) && deitiesRes.data.length > 0) {
+        availableDeities = deitiesRes.data;
+        setDeities(deitiesRes.data);
+      }
+    } catch (err) {
+      console.error('Failed to dynamically fetch parents or deities:', err);
+    }
+
+    let targetParent = preselectedParentId;
+    if (!targetParent && selectedParentCategoryFilter !== 'all') {
+      const match = availableParents.find(p => p.slug === selectedParentCategoryFilter || String(p.id) === String(selectedParentCategoryFilter));
+      if (match) targetParent = match.id;
+    }
+    if (!targetParent && availableParents.length > 0) {
+      targetParent = availableParents[0].id;
+    }
+    setSubFormParentId(targetParent || '');
+
+    if (availableDeities.length > 0) {
+      setSubFormDeityId(availableDeities[0].slug || availableDeities[0].id || 'ayyappa');
+    } else {
+      setSubFormDeityId('ayyappa');
+    }
+    setSubFormStatus('active');
   };
 
   const handleOpenEditSubcategory = async (item: SubcategoryItem) => {
@@ -2313,19 +3314,30 @@ export default function EnterpriseSuperAdminDashboard() {
     setSubFormTitle(item.title);
     setSubFormSlug(item.slug);
     setSubFormParentId(item.parentId);
+    setSubFormDeityId((item as any).deityId || (item as any).deity || 'ayyappa');
+    setSubFormStatus((item as any).status || (item.isActive !== false ? 'active' : 'inactive'));
     setSubFormDescription(item.description || '');
     setSubFormImageUrl(item.imageUrl || '');
     setIsSubModalOpen(true);
     setPageMode('EDIT_SUBCATEGORY');
 
-    // Dynamically fetch translation for currently active language directly from DB
+    // Dynamically refresh Parent Categories, Deities, and Subcategory detail from DB via API
+    loadParentLookup(selectedLang);
+    loadDeities(selectedLang);
+
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/subcategories/${item.id}?lang=${selectedLang}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/subcategories/${item.id}?lang=${selectedLang}`);
       const json = await res.json();
       if (json && json.data) {
         const d = json.data;
         setViewDetail(d);
         setActiveViewTypeTab('all');
+        if (d.status) {
+          setSubFormStatus(d.status);
+        }
+        if (d.deityId || d.deity) {
+          setSubFormDeityId(d.deityId || d.deity);
+        }
         const exact = d.translations?.find((t: any) => t.code === selectedLang);
         if (exact) {
           setSubFormTitle(exact.title || '');
@@ -2336,6 +3348,77 @@ export default function EnterpriseSuperAdminDashboard() {
         }
       }
     } catch { }
+  };
+
+  const handleOpenSubcategoryTranslation = async () => {
+    if (!subFormTitle.trim()) {
+      alert('Please enter the Subcategory Title in Telugu first before translating.');
+      return;
+    }
+    if (!subFormParentId) {
+      alert('Please select a Parent Category first.');
+      return;
+    }
+
+    let targetId = editingSubId;
+
+    // If new subcategory (not saved in MySQL yet), create master record first so a permanent ID exists for translations
+    if (!targetId) {
+      setLoading(true);
+      try {
+        const payload = {
+          title: subFormTitle.trim(),
+          slug: subFormSlug.trim() || `sub-${Date.now()}`,
+          parentId: Number(subFormParentId),
+          isAudio: false,
+          description: subFormDescription.trim(),
+          lang: selectedLang || 'te',
+          imageUrl: subFormImageUrl.trim(),
+          deityId: subFormDeityId,
+          deity: subFormDeityId,
+          status: subFormStatus,
+          isActive: subFormStatus === 'active'
+        };
+        const res = await adminFetch(`${API_BASE_URL}/admin/categories`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const created = await res.json();
+        if (created && created.data && created.data.id) {
+          targetId = String(created.data.id);
+          setEditingSubId(targetId);
+          setNotification(`Master subcategory created (#${targetId}). Opening multi-language translator...`);
+          loadSubcategories(1, '', selectedLang);
+        } else {
+          throw new Error('Failed to create master subcategory record.');
+        }
+      } catch (err: any) {
+        alert('Could not save master record: ' + err.message);
+        setLoading(false);
+        return;
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    openTranslationModal('categories', targetId, [
+      { key: 'title', label: 'Subcategory Title', value: subFormTitle },
+      { key: 'description', label: 'Sacred Notes', value: subFormDescription, isHtml: true }
+    ], async (trans, lang) => {
+      if (trans.title) setSubFormTitle(trans.title);
+      if (trans.description) setSubFormDescription(trans.description);
+      if (lang) {
+        setSelectedLang(lang);
+      }
+      if (targetId) {
+        try {
+          const r = await adminFetch(`${API_BASE_URL}/admin/subcategories/${targetId}?lang=${lang || selectedLang}`);
+          const d = await r.json();
+          if (d && d.data) setViewDetail(d.data);
+        } catch (_) { }
+      }
+    });
   };
 
   const handleSubcategoryImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2365,7 +3448,7 @@ export default function EnterpriseSuperAdminDashboard() {
       const base64Data = event.target?.result as string;
       if (!base64Data) return;
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/subcategories/${subId}/image`, {
+        const res = await adminFetch(`${API_BASE_URL}/admin/subcategories/${subId}/image`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ image: base64Data })
@@ -2396,7 +3479,7 @@ export default function EnterpriseSuperAdminDashboard() {
       const base64Data = event.target?.result as string;
       if (!base64Data) return;
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/category-services/${serviceId}/image`, {
+        const res = await adminFetch(`${API_BASE_URL}/admin/category-services/${serviceId}/image`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ image: base64Data })
@@ -2432,19 +3515,23 @@ export default function EnterpriseSuperAdminDashboard() {
       isAudio: false,
       description: subFormDescription.trim(),
       lang: selectedLang,
-      imageUrl: subFormImageUrl.trim()
+      imageUrl: subFormImageUrl.trim(),
+      deityId: subFormDeityId,
+      deity: subFormDeityId,
+      status: subFormStatus,
+      isActive: subFormStatus === 'active'
     };
 
     try {
       if (editingSubId) {
-        await fetch(`${API_BASE_URL}/admin/categories/${editingSubId}`, {
+        await adminFetch(`${API_BASE_URL}/admin/categories/${editingSubId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
         setNotification(`Subcategory "${subFormTitle}" updated successfully.`);
       } else {
-        await fetch(`${API_BASE_URL}/admin/categories`, {
+        await adminFetch(`${API_BASE_URL}/admin/categories`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -2464,7 +3551,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteSubcategory = async (id: string, title: string) => {
     if (confirm(`Archive subcategory "${title}" (#${id})?`)) {
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/categories/${id}`, { method: 'DELETE' });
+        const res = await adminFetch(`${API_BASE_URL}/admin/categories/${id}`, { method: 'DELETE' });
         const json = await res.json();
         if (!res.ok) {
           alert(`ACTION BLOCKED: ${json.message}`);
@@ -2484,7 +3571,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!confirm(`Are you sure you want to delete ${selectedCategoryIds.length} selected categories?`)) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/categories/batch-delete`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/categories/batch-delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedCategoryIds })
@@ -2509,7 +3596,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!confirm(`Are you sure you want to delete ${selectedSubcategoryIds.length} selected subcategories?`)) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/categories/batch-delete`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/categories/batch-delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedSubcategoryIds })
@@ -2534,7 +3621,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!confirm(`Are you sure you want to delete ${selectedTypeIds.length} selected subcategory types?`)) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/content/batch-delete`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/content/batch-delete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedTypeIds })
@@ -2583,6 +3670,7 @@ export default function EnterpriseSuperAdminDashboard() {
     setTypeFormSacredText('');
     setTypeFormMeaning('');
     setTypeFormDisplayOrder(devotionalContent.length + 1);
+    setTypeFormStatus('active');
     setTypeFormIsPublished(true);
     setPageMode('EDIT_TYPE');
   };
@@ -2606,15 +3694,21 @@ export default function EnterpriseSuperAdminDashboard() {
     setTypeFormSacredText(item.sacredText || '');
     setTypeFormMeaning(item.meaning || '');
     setTypeFormDisplayOrder(item.displayOrder || 1);
-    setTypeFormIsPublished(item.isPublished !== false);
+    const effStatus = (item as any).status || (item.isPublished !== false ? 'active' : 'inactive');
+    setTypeFormStatus(effStatus);
+    setTypeFormIsPublished(effStatus === 'active');
     setPageMode('EDIT_TYPE');
 
     // Dynamically fetch translation for currently active language directly from DB
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/content/${item.id}?lang=${selectedLang}`);
+      const res = await adminFetch(`${API_BASE_URL}/admin/content/${item.id}?lang=${selectedLang}`);
       const json = await res.json();
       if (json && json.data) {
         const d = json.data;
+        if (d.status) {
+          setTypeFormStatus(d.status);
+          setTypeFormIsPublished(d.status === 'active');
+        }
         if (d.hasExactTranslation) {
           setTypeFormTitle(d.exactTitle || d.title || '');
           setTypeFormSacredText(d.exactSacredText || d.sacredText || '');
@@ -2625,7 +3719,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
     if (item.categoryId) {
       try {
-        const resSub = await fetch(`${API_BASE_URL}/admin/subcategories/${item.categoryId}?lang=${selectedLang}`);
+        const resSub = await adminFetch(`${API_BASE_URL}/admin/subcategories/${item.categoryId}?lang=${selectedLang}`);
         const jsonSub = await resSub.json();
         if (jsonSub && jsonSub.data) {
           setViewDetail(jsonSub.data);
@@ -2653,29 +3747,44 @@ export default function EnterpriseSuperAdminDashboard() {
       sacredText: typeFormSacredText.trim(),
       meaning: typeFormMeaning.trim(),
       displayOrder: Number(typeFormDisplayOrder) || 1,
-      isPublished: typeFormIsPublished,
+      status: typeFormStatus,
+      isPublished: typeFormStatus === 'active',
       lang: selectedLang
     };
 
     setLoading(true);
     try {
       if (editingTypeId) {
-        await fetch(`${API_BASE_URL}/admin/content/${editingTypeId}`, {
+        await adminFetch(`${API_BASE_URL}/admin/content/${editingTypeId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
         showToast('Type Updated', `"${typeFormTitle}" updated successfully.`);
       } else {
-        await fetch(`${API_BASE_URL}/admin/content`, {
+        await adminFetch(`${API_BASE_URL}/admin/content`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
         showToast('Type Created', `"${typeFormTitle}" created successfully.`);
+
+        // Instantly reflect in local state
+        const targetCatId = String(typeFormCategoryId);
+        setSubcategoriesTypeCounts(prev => ({
+          ...prev,
+          [targetCatId]: (prev[targetCatId] || 0) + 1
+        }));
+        setSubcategories(prev => prev.map(s => {
+          if (String(s.id) === targetCatId) {
+            return { ...s, typesCount: (s.typesCount || 0) + 1 };
+          }
+          return s;
+        }));
       }
       setPageMode('LIST');
       loadDevotionalContent(1, searchQuery, String(typeFormCategoryId), typeLimit);
+      loadSubcategoriesTypeCounts();
     } catch (e: any) {
       alert('Error saving type: ' + e.message);
     } finally {
@@ -2687,10 +3796,25 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!confirm(`Delete subcategory type "${title}" (#${id})?`)) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/content/${id}`, { method: 'DELETE' });
+      const res = await adminFetch(`${API_BASE_URL}/admin/content/${id}`, { method: 'DELETE' });
       if (res.ok) {
         showToast('Type Deleted', `"${title}" was removed.`);
+
+        // Instantly reflect in local state
+        const targetCatId = String(selectedSubcategoryForTypes);
+        setSubcategoriesTypeCounts(prev => ({
+          ...prev,
+          [targetCatId]: Math.max(0, (prev[targetCatId] || 0) - 1)
+        }));
+        setSubcategories(prev => prev.map(s => {
+          if (String(s.id) === targetCatId) {
+            return { ...s, typesCount: Math.max(0, (s.typesCount || 0) - 1) };
+          }
+          return s;
+        }));
+
         loadDevotionalContent(typePage, searchQuery, selectedSubcategoryForTypes, typeLimit);
+        loadSubcategoriesTypeCounts();
       } else {
         alert('Failed to delete type');
       }
@@ -2719,40 +3843,40 @@ export default function EnterpriseSuperAdminDashboard() {
   };
 
   const NATIVE_LANGUAGE_MAP: Record<string, { native: string; code?: string }> = {
-    te: { native: 'తెలుగు', code: 'te' },
-    kn: { native: 'ಕನ್ನಡ', code: 'kn' },
-    ta: { native: 'தமிழ்', code: 'ta' },
-    ml: { native: 'മലയാളം', code: 'ml' },
-    hi: { native: 'हिन्दी', code: 'hi' },
-    sa: { native: 'संस्कृतम्', code: 'sa' },
-    mr: { native: 'मराठी', code: 'mr' },
-    gu: { native: 'ગુજરાતી', code: 'gu' },
-    bn: { native: 'বাংলা', code: 'bn' },
-    pa: { native: 'ਪੰਜਾਬੀ', code: 'pa' },
-    or: { native: 'ଓଡ଼ିଆ', code: 'or' },
-    as: { native: 'অসমীয়া', code: 'as' },
-    ur: { native: 'اردو', code: 'ur' },
+    te: { native: 'à°¤à±†à°²à±à°—à±', code: 'te' },
+    kn: { native: 'à²•à²¨à³à²¨à²¡', code: 'kn' },
+    ta: { native: 'à®¤à®®à®¿à®´à¯', code: 'ta' },
+    ml: { native: 'à´®à´²à´¯à´¾à´³à´‚', code: 'ml' },
+    hi: { native: 'à¤¹à¤¿à¤¨à¥à¤¦à¥€', code: 'hi' },
+    sa: { native: 'à¤¸à¤‚à¤¸à¥à¤•à¥ƒà¤¤à¤®à¥', code: 'sa' },
+    mr: { native: 'à¤®à¤°à¤¾à¤ à¥€', code: 'mr' },
+    gu: { native: 'àª—à«àªœàª°àª¾àª¤à«€', code: 'gu' },
+    bn: { native: 'à¦¬à¦¾à¦‚à¦²à¦¾', code: 'bn' },
+    pa: { native: 'à¨ªà©°à¨œà¨¾à¨¬à©€', code: 'pa' },
+    or: { native: 'à¬“à¬¡à¬¼à¬¿à¬†', code: 'or' },
+    as: { native: 'à¦…à¦¸à¦®à§€à¦¯à¦¼à¦¾', code: 'as' },
+    ur: { native: 'Ø§Ø±Ø¯Ùˆ', code: 'ur' },
     en: { native: 'English', code: 'en' },
-    es: { native: 'Español', code: 'es' },
-    fr: { native: 'Français', code: 'fr' },
+    es: { native: 'EspaÃ±ol', code: 'es' },
+    fr: { native: 'FranÃ§ais', code: 'fr' },
     de: { native: 'Deutsch', code: 'de' },
-    telugu: { native: 'తెలుగు', code: 'te' },
-    kannada: { native: 'ಕನ್ನಡ', code: 'kn' },
-    tamil: { native: 'தமிழ்', code: 'ta' },
-    malayalam: { native: 'മലയാളം', code: 'ml' },
-    hindi: { native: 'हिन्दी', code: 'hi' },
-    sanskrit: { native: 'संस्कृतम्', code: 'sa' },
-    marathi: { native: 'मराठी', code: 'mr' },
-    gujarati: { native: 'ગુજરાતી', code: 'gu' },
-    bengali: { native: 'বাংলা', code: 'bn' },
-    punjabi: { native: 'ਪੰਜਾਬੀ', code: 'pa' },
-    odia: { native: 'ଓଡ଼ିଆ', code: 'or' },
-    oriya: { native: 'ଓଡ଼ିଆ', code: 'or' },
-    assamese: { native: 'অসমীয়া', code: 'as' },
-    urdu: { native: 'اردو', code: 'ur' },
+    telugu: { native: 'à°¤à±†à°²à±à°—à±', code: 'te' },
+    kannada: { native: 'à²•à²¨à³à²¨à²¡', code: 'kn' },
+    tamil: { native: 'à®¤à®®à®¿à®´à¯', code: 'ta' },
+    malayalam: { native: 'à´®à´²à´¯à´¾à´³à´‚', code: 'ml' },
+    hindi: { native: 'à¤¹à¤¿à¤¨à¥à¤¦à¥€', code: 'hi' },
+    sanskrit: { native: 'à¤¸à¤‚à¤¸à¥à¤•à¥ƒà¤¤à¤®à¥', code: 'sa' },
+    marathi: { native: 'à¤®à¤°à¤¾à¤ à¥€', code: 'mr' },
+    gujarati: { native: 'àª—à«àªœàª°àª¾àª¤à«€', code: 'gu' },
+    bengali: { native: 'à¦¬à¦¾à¦‚à¦²à¦¾', code: 'bn' },
+    punjabi: { native: 'à¨ªà©°à¨œà¨¾à¨¬à©€', code: 'pa' },
+    odia: { native: 'à¬“à¬¡à¬¼à¬¿à¬†', code: 'or' },
+    oriya: { native: 'à¬“à¬¡à¬¼à¬¿à¬†', code: 'or' },
+    assamese: { native: 'à¦…à¦¸à¦®à§€à¦¯à¦¼à¦¾', code: 'as' },
+    urdu: { native: 'Ø§Ø±Ø¯Ùˆ', code: 'ur' },
     english: { native: 'English', code: 'en' },
-    spanish: { native: 'Español', code: 'es' },
-    french: { native: 'Français', code: 'fr' },
+    spanish: { native: 'EspaÃ±ol', code: 'es' },
+    french: { native: 'FranÃ§ais', code: 'fr' },
     german: { native: 'Deutsch', code: 'de' },
   };
 
@@ -2790,7 +3914,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
       // 2. Query backend translation API
       const targetLang = rawCode || 'te';
-      const res = await fetch(`${API_BASE_URL}/admin/translate`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/translate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2806,7 +3930,7 @@ export default function EnterpriseSuperAdminDashboard() {
         setNotification(`Auto-translated native script to "${nativeResult}".`);
       } else {
         // Fallback: translate using Google endpoint
-        const fallbackRes = await fetch(
+        const fallbackRes = await adminFetch(
           `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(rawName || rawCode)}`
         ).then(r => r.json()).catch(() => null);
 
@@ -2821,7 +3945,7 @@ export default function EnterpriseSuperAdminDashboard() {
     } catch {
       try {
         const targetLang = rawCode || 'te';
-        const fallbackRes = await fetch(
+        const fallbackRes = await adminFetch(
           `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(rawName || rawCode)}`
         ).then(r => r.json()).catch(() => null);
 
@@ -2848,7 +3972,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
     try {
       if (editingLangId) {
-        await fetch(`${API_BASE_URL}/admin/languages/${editingLangId}`, {
+        await adminFetch(`${API_BASE_URL}/admin/languages/${editingLangId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2859,7 +3983,7 @@ export default function EnterpriseSuperAdminDashboard() {
         });
         setNotification(`Language "${langName}" updated successfully.`);
       } else {
-        const res = await fetch(`${API_BASE_URL}/admin/languages`, {
+        const res = await adminFetch(`${API_BASE_URL}/admin/languages`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2886,7 +4010,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteLanguage = async (id: number, name: string) => {
     if (confirm(`Delete language "${name}" (#${id}) from database?`)) {
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/languages/${id}`, { method: 'DELETE' });
+        const res = await adminFetch(`${API_BASE_URL}/admin/languages/${id}`, { method: 'DELETE' });
         const json = await res.json();
         if (!res.ok) {
           alert(`PROTECTED ACTION BLOCKED:\n\n${json.message}`);
@@ -2909,10 +4033,10 @@ export default function EnterpriseSuperAdminDashboard() {
       serviceId: '',
       title: '',
       sub: '',
-      icon: 'Sparkles',
       url: '/',
       artwork: '',
       displayOrder: (devotionalServices.length + 1),
+      status: 'active',
       isActive: true
     });
     setIsServiceEditModalOpen(true);
@@ -2920,7 +4044,12 @@ export default function EnterpriseSuperAdminDashboard() {
 
   const handleOpenEditService = (service: any, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    setEditingCategoryService({ ...service });
+    const effectiveStatus = service.status || (service.isActive !== false ? 'active' : 'inactive');
+    setEditingCategoryService({
+      ...service,
+      status: effectiveStatus,
+      isActive: effectiveStatus === 'active'
+    });
     setIsServiceEditModalOpen(true);
   };
 
@@ -2931,7 +4060,7 @@ export default function EnterpriseSuperAdminDashboard() {
     const targetId = service.id || service.serviceId;
     if (targetId) {
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/category-services/${targetId}`);
+        const res = await adminFetch(`${API_BASE_URL}/admin/category-services/${targetId}`);
         if (res.ok) {
           const json = await res.json();
           if (json?.data) {
@@ -2976,7 +4105,7 @@ export default function EnterpriseSuperAdminDashboard() {
         : `${API_BASE_URL}/admin/category-services`;
       const method = isExisting ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await adminFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(editingCategoryService),
@@ -3005,7 +4134,7 @@ export default function EnterpriseSuperAdminDashboard() {
     if (!window.confirm(`Are you sure you want to permanently delete devotional service "${service.title}"?`)) return;
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/admin/category-services/${id}`, { method: 'DELETE' });
+      const res = await adminFetch(`${API_BASE_URL}/admin/category-services/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setNotification(`Devotional service "${service.title}" deleted successfully.`);
         setTimeout(() => setNotification(null), 3500);
@@ -3054,7 +4183,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     try {
       if (editingContentId) {
-        await fetch(`${API_BASE_URL}/admin/content/${editingContentId}`, {
+        await adminFetch(`${API_BASE_URL}/admin/content/${editingContentId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -3067,7 +4196,7 @@ export default function EnterpriseSuperAdminDashboard() {
         });
         setNotification(`Content "${contentTitle}" updated successfully.`);
       } else {
-        await fetch(`${API_BASE_URL}/admin/content`, {
+        await adminFetch(`${API_BASE_URL}/admin/content`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -3090,7 +4219,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
   const handleDeleteContent = async (id: number, title: string) => {
     if (confirm(`Delete "${title}" (#${id})?`)) {
-      await fetch(`${API_BASE_URL}/admin/content/${id}`, { method: 'DELETE' });
+      await adminFetch(`${API_BASE_URL}/admin/content/${id}`, { method: 'DELETE' });
       setNotification(`Content "${title}" deleted successfully.`);
       loadDevotionalContent();
     }
@@ -3138,7 +4267,7 @@ export default function EnterpriseSuperAdminDashboard() {
     setIsViewFestivalModalOpen(true);
     if (festival.id) {
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/panchangam/festivals/${festival.id}`);
+        const res = await adminFetch(`${API_BASE_URL}/admin/panchangam/festivals/${festival.id}`);
         if (res.ok) {
           const json = await res.json();
           if (json?.data) setSelectedViewFestival(json.data);
@@ -3175,7 +4304,7 @@ export default function EnterpriseSuperAdminDashboard() {
         lang: selectedLang
       };
 
-      const res = await fetch(url, {
+      const res = await adminFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -3206,7 +4335,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteFestival = async (id: number, name?: string) => {
     if (window.confirm(`Are you sure you want to delete festival "${name || '#' + id}"?`)) {
       try {
-        const res = await fetch(`${API_BASE_URL}/admin/panchangam/festivals/${id}`, { method: 'DELETE' });
+        const res = await adminFetch(`${API_BASE_URL}/admin/panchangam/festivals/${id}`, { method: 'DELETE' });
         if (res.ok) {
           setNotification(`Festival deleted successfully.`);
           setTimeout(() => setNotification(null), 3500);
@@ -3246,7 +4375,7 @@ export default function EnterpriseSuperAdminDashboard() {
         social_whatsapp_url: socialWhatsappUrl
       };
 
-      const res = await fetch(`${API_BASE_URL}/admin/settings/general`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/settings/general`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -3270,7 +4399,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleUpdateTicketStatus = async (ticketId: number, status: string, priority?: string) => {
     setIsUpdatingTicket(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/tickets/${ticketId}`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/tickets/${ticketId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -3299,7 +4428,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteTicket = async (ticketId: number) => {
     if (!window.confirm(`Permanently remove ticket #${ticketId}?`)) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/tickets/${ticketId}`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/tickets/${ticketId}`, {
         method: 'DELETE'
       });
       if (res.ok) {
@@ -3339,7 +4468,7 @@ export default function EnterpriseSuperAdminDashboard() {
     try {
       if (editingTempleType) {
         // Update
-        const res = await fetch(`${API_BASE_URL}/admin/temple-types/${editingTempleType.id}`, {
+        const res = await adminFetch(`${API_BASE_URL}/admin/temple-types/${editingTempleType.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: templeTypeForm.name, description: templeTypeForm.description })
@@ -3354,7 +4483,7 @@ export default function EnterpriseSuperAdminDashboard() {
         }
       } else {
         // Create
-        const res = await fetch(`${API_BASE_URL}/admin/temple-types`, {
+        const res = await adminFetch(`${API_BASE_URL}/admin/temple-types`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: templeTypeForm.id, name: templeTypeForm.name, description: templeTypeForm.description })
@@ -3378,7 +4507,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const handleDeleteTempleType = async (id: string, name: string) => {
     if (!window.confirm(`Are you sure you want to permanently delete temple type "${name}"?`)) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/temple-types/${id}`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/temple-types/${id}`, {
         method: 'DELETE'
       });
       const data = await res.json();
@@ -3402,7 +4531,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setIsUpdatingLogo(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/settings/logo`, {
+      const res = await adminFetch(`${API_BASE_URL}/admin/settings/logo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ logoUrl: targetUrl })
@@ -3449,7 +4578,7 @@ export default function EnterpriseSuperAdminDashboard() {
   // TICKER ACTION
   const handleSaveTicker = async () => {
     try {
-      await fetch(`${API_BASE_URL}/admin/settings/ticker`, {
+      await adminFetch(`${API_BASE_URL}/admin/settings/ticker`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ticker: tickerText })
@@ -3497,6 +4626,7 @@ export default function EnterpriseSuperAdminDashboard() {
           }}
         >
           <img
+            suppressHydrationWarning
             src={resolveLogoDisplayUrl(appLogoUrl)}
             alt="Saranam Ayyappa Logo"
             style={{
@@ -3510,7 +4640,7 @@ export default function EnterpriseSuperAdminDashboard() {
             onError={(e: any) => {
               e.currentTarget.style.display = 'none';
               if (e.currentTarget.parentElement) {
-                e.currentTarget.parentElement.innerHTML = '<span style="font-size: 54px;">🕉️</span>';
+                e.currentTarget.parentElement.innerHTML = '<span style="font-size: 54px;">&#x1F549;&#xFE0F;</span>';
               }
             }}
           />
@@ -3546,7 +4676,7 @@ export default function EnterpriseSuperAdminDashboard() {
         {/* Top Header Bar */}
         <header className="w-full max-w-5xl flex items-center justify-between py-2 px-1 text-xs z-10">
           <div className="flex items-center gap-2">
-            <span className="text-base">🪔</span>
+            <span className="text-base">&#x1FA94;</span>
             <span className="font-serif font-bold text-[#FFB300] tracking-widest text-[11px] sm:text-xs uppercase">
               Thathwamasi
             </span>
@@ -3568,6 +4698,7 @@ export default function EnterpriseSuperAdminDashboard() {
             <div className="text-center space-y-2.5">
               <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl border-2 border-[#D4AF37] bg-[#030F0A] flex items-center justify-center p-2 mx-auto shadow-[0_10px_25px_rgba(0,0,0,0.8),0_0_20px_rgba(212,175,55,0.25)] relative overflow-hidden group">
                 <img
+                  suppressHydrationWarning
                   src={resolveLogoDisplayUrl(appLogoUrl)}
                   alt="Saranam Ayyappa Official Emblem"
                   className="w-full h-full object-contain filter drop-shadow-[0_2px_8px_rgba(255,179,0,0.3)] transition transform group-hover:scale-105 duration-300"
@@ -3806,6 +4937,7 @@ export default function EnterpriseSuperAdminDashboard() {
       onClick: () => {
         setActiveTab('users');
         setExpandedSection(prev => prev === 'users' ? null : 'users');
+        loadUsers(1, userLimit, userSearch);
       },
       isActive: activeTab === 'users',
       isExpanded: expandedSection === 'users',
@@ -3817,8 +4949,11 @@ export default function EnterpriseSuperAdminDashboard() {
             setActiveTab('users');
             setSelectedUserSubtitle('devotees');
             setUserSubTab('all');
+            setViewingUser(null);
+            setEditingUser(null);
+            loadUsers(1, userLimit, userSearch);
           },
-          isActive: activeTab === 'users' && selectedUserSubtitle === 'devotees',
+          isActive: activeTab === 'users' && selectedUserSubtitle === 'devotees' && userSubTab !== 'requests',
         },
         {
           key: 'dharma_karthas',
@@ -3829,7 +4964,33 @@ export default function EnterpriseSuperAdminDashboard() {
             setUserSubTab('all');
             loadDharmaKarthas();
           },
-          isActive: activeTab === 'users' && selectedUserSubtitle === 'dharma_karthas',
+          isActive: activeTab === 'users' && selectedUserSubtitle === 'dharma_karthas' && userSubTab !== 'requests',
+        },
+        {
+          key: 'deletion_requests',
+          label: 'Deletion Requests',
+          onClick: () => {
+            setActiveTab('users');
+            setSelectedUserSubtitle('deletion_requests');
+            setUserSubTab('requests');
+            setViewingUser(null);
+            setEditingUser(null);
+            loadDeletionRequests();
+          },
+          isActive: activeTab === 'users' && (selectedUserSubtitle === 'deletion_requests' || userSubTab === 'requests'),
+        },
+        {
+          key: 'soft_deleted_users',
+          label: `Soft Deleted Users (${softDeletedUsers.length})`,
+          onClick: () => {
+            setActiveTab('soft_deleted_users');
+            setSelectedUserSubtitle('soft_deleted');
+            setUserSubTab('all');
+            setViewingUser(null);
+            setEditingUser(null);
+            loadSoftDeletedUsers();
+          },
+          isActive: activeTab === 'soft_deleted_users',
         },
       ],
     },
@@ -3889,17 +5050,6 @@ export default function EnterpriseSuperAdminDashboard() {
           isActive: activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples'),
         },
         {
-          key: 'poojas',
-          label: 'Poojas',
-          onClick: () => {
-            setActiveTab('categories');
-            setSelectedCategorySubtitle('poojas');
-            setSearchQuery('pooja');
-            loadCategories(1, 'pooja', selectedLang);
-          },
-          isActive: activeTab === 'categories' && selectedCategorySubtitle === 'poojas',
-        },
-        {
           key: 'events',
           label: 'Events',
           onClick: () => {
@@ -3913,97 +5063,15 @@ export default function EnterpriseSuperAdminDashboard() {
       ],
     },
     {
-      key: 'vidhanam',
-      label: 'Spiritual Management Vidhanam',
-      icon: BookOpen,
+      key: 'gods',
+      label: `God & Goddess (${deities.length})`,
+      icon: Sparkles,
       onClick: () => {
-        setActiveTab('subcategories');
-        setExpandedSection(prev => prev === 'vidhanam' ? null : 'vidhanam');
+        setActiveTab('gods');
+        setSelectedVidhanamSubtitle('gods');
+        loadDeities();
       },
-      isActive: activeTab === 'subcategories' || activeTab === 'content' || activeTab === 'gods',
-      isExpanded: expandedSection === 'vidhanam',
-      subtitles: [
-        {
-          key: 'gods',
-          label: `Gods / Goddesses (${deities.length})`,
-          onClick: () => {
-            setActiveTab('gods');
-            setSelectedVidhanamSubtitle('gods');
-            loadDeities();
-          },
-          isActive: activeTab === 'gods',
-        },
-        {
-          key: 'slokas',
-          label: 'Slokas',
-          onClick: () => {
-            setActiveTab('content');
-            setSelectedVidhanamSubtitle('slokas');
-            loadDevotionalContent(1, 'sloka');
-          },
-          isActive: activeTab === 'content' && selectedVidhanamSubtitle === 'slokas',
-        },
-        {
-          key: 'astothrams',
-          label: 'Astothrams',
-          onClick: () => {
-            setActiveTab('content');
-            setSelectedVidhanamSubtitle('astothrams');
-            loadDevotionalContent(1, 'astothram');
-          },
-          isActive: activeTab === 'content' && selectedVidhanamSubtitle === 'astothrams',
-        },
-        {
-          key: 'stotras',
-          label: 'Stotras',
-          onClick: () => {
-            setActiveTab('content');
-            setSelectedVidhanamSubtitle('stotras');
-            loadDevotionalContent(1, 'stotra');
-          },
-          isActive: activeTab === 'content' && selectedVidhanamSubtitle === 'stotras',
-        },
-      ],
-    },
-    {
-      key: 'audio',
-      label: 'Spiritual Music',
-      icon: Music,
-      onClick: () => {
-        setActiveTab('audio');
-        setExpandedSection(prev => prev === 'audio' ? null : 'audio');
-      },
-      isActive: activeTab === 'audio',
-      isExpanded: expandedSection === 'audio',
-      subtitles: [
-        {
-          key: 'bhajans',
-          label: 'Bhajans',
-          onClick: () => {
-            setActiveTab('audio');
-            setSelectedMusicSubtitle('bhajans');
-          },
-          isActive: activeTab === 'audio' && selectedMusicSubtitle === 'bhajans',
-        },
-        {
-          key: 'slogans',
-          label: 'Slogans',
-          onClick: () => {
-            setActiveTab('audio');
-            setSelectedMusicSubtitle('slogans');
-          },
-          isActive: activeTab === 'audio' && selectedMusicSubtitle === 'slogans',
-        },
-        {
-          key: 'aarti',
-          label: 'Aarti Songs',
-          onClick: () => {
-            setActiveTab('audio');
-            setSelectedMusicSubtitle('aarti');
-          },
-          isActive: activeTab === 'audio' && selectedMusicSubtitle === 'aarti',
-        },
-      ],
+      isActive: activeTab === 'gods',
     },
     {
       key: 'temple_types',
@@ -4017,6 +5085,16 @@ export default function EnterpriseSuperAdminDashboard() {
       isActive: activeTab === 'temple_types',
     },
     {
+      key: 'latest_updates',
+      label: 'Latest Updates',
+      icon: BellRing,
+      onClick: () => {
+        setActiveTab('latest_updates');
+        setExpandedSection(null);
+      },
+      isActive: activeTab === 'latest_updates',
+    },
+    {
       key: 'tickets',
       label: `Tickets (${ticketStats.open ? `${ticketStats.open} new` : ticketStats.total})`,
       icon: LifeBuoy,
@@ -4026,6 +5104,36 @@ export default function EnterpriseSuperAdminDashboard() {
         loadTickets();
       },
       isActive: activeTab === 'tickets',
+    },
+    {
+      key: 'pooja_bookings',
+      label: adminT('en', 'navPoojaBookings'),
+      icon: Calendar,
+      onClick: () => {
+        setActiveTab('pooja_bookings');
+        setExpandedSection(null);
+      },
+      isActive: activeTab === 'pooja_bookings',
+    },
+    {
+      key: 'payments_kyc_m5',
+      label: adminT('en', 'navPaymentsKyc'),
+      icon: ShieldCheck,
+      onClick: () => {
+        setActiveTab('payments_kyc_m5');
+        setExpandedSection(null);
+      },
+      isActive: activeTab === 'payments_kyc_m5',
+    },
+    {
+      key: 'operations_m6',
+      label: adminT('en', 'navOperations'),
+      icon: Layers,
+      onClick: () => {
+        setActiveTab('operations_m6');
+        setExpandedSection(null);
+      },
+      isActive: activeTab === 'operations_m6',
     },
     {
       key: 'settings',
@@ -4041,7 +5149,6 @@ export default function EnterpriseSuperAdminDashboard() {
 
   // System & Secondary Administrative Tools
   const secondarySidebarMenu = [
-    { key: 'soft_deleted_users', label: `Soft Deleted Users (${softDeletedUsers.length})`, icon: UserX, onClick: () => setActiveTab('soft_deleted_users'), isActive: activeTab === 'soft_deleted_users' },
     { key: 'panchangam', label: 'Vedic Panchangam', icon: Compass, onClick: () => { setActiveTab('panchangam'); loadPanchangam(panchangamCity, selectedLang); loadPanchangamEntries(panchangamCity, panchangamYear, panchangamMonth, selectedLang); }, isActive: activeTab === 'panchangam' },
     { key: 'festivals', label: `Festivals (${stats?.activeFestivals ?? festivals.length})`, icon: Calendar, onClick: () => { setActiveTab('festivals'); loadFestivals(1, ''); }, isActive: activeTab === 'festivals' },
     { key: 'splash', label: 'Splash Screen', icon: ImageIcon, onClick: () => setActiveTab('splash'), isActive: activeTab === 'splash' },
@@ -4052,7 +5159,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const currentHeaderTitle = (() => {
     if (activeTab === 'dashboard') return 'Dashboard';
     if (activeTab === 'cms') return 'Website / App CMS Management';
-    if (activeTab === 'users') return `User Management — ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : 'Devotees'}`;
+    if (activeTab === 'users') return `User Management — ${selectedUserSubtitle === 'dharma_karthas' ? 'Dharma Karthas' : selectedUserSubtitle === 'deletion_requests' || userSubTab === 'requests' ? 'Deletion Requests' : 'Devotees'}`;
     if (activeTab === 'devotional_services') return 'Categories — Devotional Services (9)';
     if (activeTab === 'subcategories') return `Categories — Devotional Subcategories (${stats?.activeSubcategories ?? (subTotalCount || subcategories.length || 134)})`;
     if (activeTab === 'temples' || (activeTab === 'categories' && selectedCategorySubtitle === 'temples')) return `Categories — Sacred Temples (${templesList.length})`;
@@ -4067,7 +5174,11 @@ export default function EnterpriseSuperAdminDashboard() {
     if (activeTab === 'profile') return 'Admin Profile';
     if (activeTab === 'gods') return `Gods & Goddesses Sanctum Management (${deities.length} Deities)`;
     if (activeTab === 'temple_types') return `Temple Types & Sanctum Categories (${templeTypes.length} Types)`;
+    if (activeTab === 'latest_updates') return 'Latest Updates & Flash Broadcasts';
     if (activeTab === 'tickets') return `Devotee Support & Inquiries Helpdesk (${ticketStats.total} Tickets)`;
+    if (activeTab === 'pooja_bookings') return adminT((selectedLang as AdminLang) || 'en', 'poojaTitle');
+    if (activeTab === 'payments_kyc_m5') return adminT((selectedLang as AdminLang) || 'en', 'paymentsTab');
+    if (activeTab === 'operations_m6') return adminT((selectedLang as AdminLang) || 'en', 'opsTitle');
     if (activeTab === 'settings') return 'Settings — Branding, Colors, Logo & Identity';
     if (activeTab === 'audit') return 'Security Audit Trail';
     return 'Super Admin Console';
@@ -4133,8 +5244,9 @@ export default function EnterpriseSuperAdminDashboard() {
         <div className="flex flex-col h-full">
           <div className="p-4 border-b border-[#2C2C2C] flex items-center justify-center">
             <img
+              suppressHydrationWarning
               src={resolveLogoDisplayUrl(appLogoUrl)}
-              alt="Saranam Ayyappa — Thathwamasi"
+              alt="Saranam Ayyappa â€” Thathwamasi"
               className="w-full max-h-24 object-contain rounded-xl shadow-lg border border-[var(--admin-gold)]/40 hover:border-[var(--admin-gold)] transition"
               onError={(e: any) => { console.warn('Sidebar logo load error:', e.target.src); }}
             />
@@ -4183,7 +5295,7 @@ export default function EnterpriseSuperAdminDashboard() {
                               <span className="truncate">{sub.label}</span>
                             </div>
                             {sub.isActive && (
-                              <span className="text-[10px] text-[#FFB300] font-bold">●</span>
+                              <span className="w-2 h-2 rounded-full bg-[#FFB300] flex-shrink-0" />
                             )}
                           </button>
                         ))}
@@ -4258,7 +5370,7 @@ export default function EnterpriseSuperAdminDashboard() {
                 title="Log out securely"
                 className="p-1.5 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition flex items-center justify-center flex-shrink-0 text-sm font-semibold"
               >
-                <span className="text-base text-gray-400 hover:text-red-400 transition font-bold leading-none">→</span>
+                <LogOut className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -4361,17 +5473,6 @@ export default function EnterpriseSuperAdminDashboard() {
 
                   <div className="flex flex-wrap items-center gap-3">
                     <button
-                      onClick={loadCategoryServices}
-                      disabled={loadingServices}
-                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${loadingServices ? 'animate-spin text-amber-400' : ''}`} />
-                      <span>Refresh</span>
-                    </button>
-                    <span className="px-3 py-1 bg-emerald-950/70 border border-emerald-800/40 text-emerald-300 rounded-lg text-xs font-bold">
-                      {devotionalServices.length || 9} Active in Portal
-                    </span>
-                    <button
                       onClick={handleOpenCreateService}
                       className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
                     >
@@ -4381,115 +5482,198 @@ export default function EnterpriseSuperAdminDashboard() {
                   </div>
                 </div>
 
-                {/* Search Bar */}
-                <div className="mt-5 pt-4 border-t border-[#2C2C2C]">
-                  <div className="relative max-w-md">
+                {/* Search Bar & Server-Side Filters */}
+                <div className="mt-5 pt-4 border-t border-[#2C2C2C] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+                  <div className="relative flex-1 max-w-md">
                     <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
                     <input
                       type="text"
-                      placeholder="Search devotional services by title, subtitle, or route..."
+                      placeholder="Search services server-side by title, subtitle, or route..."
                       value={serviceSearch}
-                      onChange={(e) => setServiceSearch(e.target.value)}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg pl-9 pr-4 py-2 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setServiceSearch(val);
+                        loadCategoryServices(1, val, serviceStatusFilter, serviceLimit);
+                      }}
+                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg pl-9 pr-8 py-2 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
                     />
+                    {serviceSearch && (
+                      <button
+                        onClick={() => {
+                          setServiceSearch('');
+                          loadCategoryServices(1, '', serviceStatusFilter, serviceLimit);
+                        }}
+                        className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-200 text-xs"
+                      >
+                        âœ•
+                        Ã¢Å“â€¢
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Server-Side Status Filter */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-gray-400 font-medium">Status:</span>
+                    <div className="flex items-center bg-[#141414] border border-[#2C2C2C] rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServiceStatusFilter('all');
+                          loadCategoryServices(1, serviceSearch, 'all', serviceLimit);
+                        }}
+                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'all'
+                          ? 'bg-[#FFB300] text-black shadow'
+                          : 'text-gray-400 hover:text-gray-200'
+                          }`}
+                      >
+                        All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServiceStatusFilter('active');
+                          loadCategoryServices(1, serviceSearch, 'active', serviceLimit);
+                        }}
+                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'active'
+                          ? 'bg-emerald-600 text-white shadow'
+                          : 'text-gray-400 hover:text-gray-200'
+                          }`}
+                      >
+                        Active
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServiceStatusFilter('coming_soon');
+                          loadCategoryServices(1, serviceSearch, 'coming_soon', serviceLimit);
+                        }}
+                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'coming_soon'
+                          ? 'bg-amber-600 text-white shadow'
+                          : 'text-gray-400 hover:text-gray-200'
+                          }`}
+                      >
+                        Coming Soon
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServiceStatusFilter('inactive');
+                          loadCategoryServices(1, serviceSearch, 'inactive', serviceLimit);
+                        }}
+                        className={`px-3 py-1 rounded text-xs font-semibold transition ${serviceStatusFilter === 'inactive'
+                          ? 'bg-rose-600 text-white shadow'
+                          : 'text-gray-400 hover:text-gray-200'
+                          }`}
+                      >
+                        Inactive
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
 
               {/* Devotional Services Grid Matching User Reference Image */}
-                {loadingServices ? (
-                  <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-gray-400">
-                    <RefreshCw className="w-8 h-8 animate-spin text-amber-400 mb-3" />
-                    <p className="text-sm font-semibold">Loading devotional services from database...</p>
+              {loadingServices ? (
+                <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-gray-400">
+                  <RefreshCw className="w-8 h-8 animate-spin text-amber-400 mb-3" />
+                  <p className="text-sm font-semibold">Loading devotional services from database...</p>
+                </div>
+              ) : devotionalServices.length === 0 ? (
+                <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-center">
+                  <FolderTree className="w-12 h-12 text-amber-400/50 mb-3" />
+                  <h3 className="text-sm font-bold text-gray-200">No Devotional Services Found in Database</h3>
+                  <p className="text-xs text-gray-400 mt-1 max-w-md">
+                    The database category_services directory has not been populated yet. Click below to load or add services.
+                  </p>
+                  <div className="flex items-center gap-3 mt-4">
+                    <button
+                      onClick={() => loadCategoryServices()}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs rounded-lg transition"
+                    >
+                      Reload from API
+                    </button>
+                    <button
+                      onClick={handleOpenCreateService}
+                      className="px-4 py-2 bg-[#252525] hover:bg-[#333333] text-gray-200 font-bold text-xs rounded-lg border border-[#3C3C3C] transition"
+                    >
+                      + Add Devotional Service
+                    </button>
                   </div>
-                ) : devotionalServices.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center p-12 bg-[#1A1A1A] rounded-2xl border border-[#2C2C2C] text-center">
-                    <FolderTree className="w-12 h-12 text-amber-400/50 mb-3" />
-                    <h3 className="text-sm font-bold text-gray-200">No Devotional Services Found in Database</h3>
-                    <p className="text-xs text-gray-400 mt-1 max-w-md">
-                      The database category_services directory has not been populated yet. Click below to load or add services.
-                    </p>
-                    <div className="flex items-center gap-3 mt-4">
-                      <button
-                        onClick={loadCategoryServices}
-                        className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs rounded-lg transition"
-                      >
-                        Reload from API
-                      </button>
-                      <button
-                        onClick={handleOpenCreateService}
-                        className="px-4 py-2 bg-[#252525] hover:bg-[#333333] text-gray-200 font-bold text-xs rounded-lg border border-[#3C3C3C] transition"
-                      >
-                        + Add Devotional Service
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {devotionalServices
-                      .filter((s) => {
-                        if (!serviceSearch.trim()) return true;
-                        const q = serviceSearch.toLowerCase();
-                        const matchTitle = s.title?.toLowerCase().includes(q);
-                        const matchSub = s.sub?.toLowerCase().includes(q);
-                        const matchId = (s.serviceId || s.id)?.toLowerCase().includes(q);
-                        return matchTitle || matchSub || matchId;
-                      })
-                      .map((service, index) => {
-                        const sKey = service.serviceId || service.id;
-                        const artworkSrc = service.artwork || categoryArtworkMap[sKey] || categoryArtworkMap[service.id];
-                        return (
-                          <div
-                            key={service.id || service.serviceId || index}
-                            onClick={() => handleOpenViewService(service)}
-                            className="bg-[#1E1E1E] hover:bg-[#252525] rounded-2xl border border-[#2C2C2C] hover:border-[#FFB300]/50 p-4 transition-all duration-200 hover:shadow-2xl flex flex-col justify-between gap-3 group cursor-pointer relative"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              {/* 1. Left Medallion Icon with Divine Glyph */}
-                              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#2A2A2A] to-[#141414] border border-[#3A3A3A] group-hover:border-[#FFB300]/40 flex items-center justify-center flex-shrink-0 shadow-inner">
-                                {renderServiceIcon(service.icon || service.id)}
-                              </div>
+                </div>
+              ) : (
+                /* Devotional Services Clean Table Format */
+                <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden shadow-2xl">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#151515] border-b border-[#2C2C2C] text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                          <th className="py-3 px-4 w-14 text-center">#</th>
+                          <th className="py-3 px-4 w-20 text-center">Artwork</th>
+                          <th className="py-3 px-4 min-w-[220px]">Devotional Service</th>
+                          <th className="py-3 px-4 w-32">Canonical Key</th>
+                          <th className="py-3 px-4 w-32">Route Path</th>
+                          <th className="py-3 px-4 w-36 text-center">Subcategories</th>
+                          <th className="py-3 px-4 w-28 text-center">Status</th>
+                          <th className="py-3 px-4 min-w-[220px] text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#282828]">
+                        {devotionalServices.map((service, index) => {
+                          const sKey = (service.serviceId || service.id || '').toLowerCase();
+                          const artworkSrc = service.artwork || categoryArtworkMap[sKey] || categoryArtworkMap[service.id];
+                          const subCount = service.subcategoriesCount !== undefined
+                            ? service.subcategoriesCount
+                            : (parentCategoryCounts[sKey] ??
+                              (sKey === 'bhajans' ? parentCategoryCounts['songs'] : undefined) ??
+                              (sKey === 'songs' ? parentCategoryCounts['bhajans'] : undefined) ??
+                              (sKey === 'darshan' ? parentCategoryCounts['live-streams'] : undefined) ??
+                              (sKey === 'live-streams' ? parentCategoryCounts['darshan'] : undefined) ??
+                              (sKey === 'annadanam' ? parentCategoryCounts['donations'] : undefined) ??
+                              (sKey === 'donations' ? parentCategoryCounts['annadanam'] : undefined) ??
+                              0);
+                          return (
+                            <tr
+                              key={service.id || service.serviceId || index}
+                              onClick={() => handleOpenViewService(service)}
+                              className="hover:bg-neutral-800/40 transition-colors group cursor-pointer"
+                            >
+                              {/* # Order */}
+                              <td className="py-3 px-4 text-center">
+                                <span className="text-[11px] px-2 py-0.5 rounded bg-neutral-800/80 border border-neutral-700/60 text-amber-400 font-mono font-bold">
+                                  #{service.displayOrder || index + 1}
+                                </span>
+                              </td>
 
-                              {/* 2. Middle Information (Title + Subtitle) */}
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <h3 className="font-bold text-sm text-gray-100 group-hover:text-[#FFB300] transition truncate">
-                                    {service.title}
-                                  </h3>
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-gray-400 font-mono">
-                                    #{service.displayOrder || index + 1}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-gray-400 truncate mt-0.5 font-medium">
-                                  {service.sub || 'Step-by-step sacred rituals'}
-                                </p>
-                                <div className="flex items-center gap-2 mt-1.5">
-                                  <span className="text-[10px] text-gray-500 font-mono bg-[#141414] px-1.5 py-0.5 rounded border border-[#2C2C2C]">
-                                    {service.url}
-                                  </span>
-                                  <span className={`text-[10px] font-medium flex items-center gap-1 ${service.isActive !== false ? 'text-emerald-400' : 'text-gray-400'}`}>
-                                    <span className={`w-1.5 h-1.5 rounded-full ${service.isActive !== false ? 'bg-emerald-400 animate-pulse' : 'bg-gray-500'}`} />
-                                    {service.isActive !== false ? 'Active' : 'Inactive'}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* 3. Devotional Line Artwork & Arrow */}
-                              <div className="flex items-center gap-2 flex-shrink-0">
-                                {artworkSrc ? (
-                                  <div className="relative group/art w-12 h-12 flex items-center justify-center rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800">
-                                    <img
-                                      src={resolveArtworkUrl(artworkSrc)}
-                                      alt={service.title}
-                                      className="w-10 h-10 object-contain opacity-85 group-hover:opacity-100 transition transform group-hover:scale-105"
-                                      onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
-                                    />
+                              {/* Artwork */}
+                              <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-center">
+                                  {artworkSrc ? (
+                                    <div className="relative group/art w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0">
+                                      <img
+                                        src={resolveArtworkUrl(artworkSrc)}
+                                        alt={service.title}
+                                        className="w-7 h-7 object-contain opacity-90 group-hover/art:opacity-100 transition"
+                                        onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+                                      />
+                                      <label
+                                        className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center cursor-pointer transition"
+                                        title="Upload / Change Image"
+                                      >
+                                        <Upload className="w-3.5 h-3.5 text-amber-400" />
+                                        <input
+                                          type="file"
+                                          accept="image/png, image/jpeg, image/webp"
+                                          onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                    </div>
+                                  ) : (
                                     <label
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="absolute inset-0 bg-black/70 opacity-0 group-hover/art:opacity-100 flex items-center justify-center cursor-pointer transition rounded-xl"
-                                      title="Upload / Change Category Image"
+                                      className="w-9 h-9 rounded-lg bg-neutral-900 border border-dashed border-neutral-700 hover:border-amber-400 text-gray-500 hover:text-amber-400 flex items-center justify-center cursor-pointer transition flex-shrink-0"
+                                      title="Upload Image"
                                     >
-                                      <Upload className="w-4 h-4 text-amber-400" />
+                                      <Upload className="w-3.5 h-3.5" />
                                       <input
                                         type="file"
                                         accept="image/png, image/jpeg, image/webp"
@@ -4497,97 +5681,142 @@ export default function EnterpriseSuperAdminDashboard() {
                                         className="hidden"
                                       />
                                     </label>
-                                  </div>
-                                ) : (
-                                  <label
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="w-12 h-12 flex items-center justify-center rounded-xl bg-neutral-900 border border-dashed border-neutral-700 hover:border-amber-400 text-gray-500 hover:text-amber-400 cursor-pointer transition"
-                                    title="Upload Category Image"
-                                  >
-                                    <Upload className="w-4 h-4" />
-                                    <input
-                                      type="file"
-                                      accept="image/png, image/jpeg, image/webp"
-                                      onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
-                                      className="hidden"
-                                    />
-                                  </label>
-                                )}
-
-                                <div className="w-7 h-7 rounded-full border border-[#3A3A3A] bg-[#141414] flex items-center justify-center text-gray-400 group-hover:text-[#FFB300] group-hover:border-[#FFB300]/50 transition">
-                                  <ArrowRight className="w-3.5 h-3.5" />
+                                  )}
                                 </div>
-                              </div>
-                            </div>
+                              </td>
 
-                            {/* Card Footer Action Bar */}
-                            <div className="pt-2.5 border-t border-[#2A2A2A] flex items-center justify-between text-xs">
-                              <span className="text-[11px] text-gray-400 font-mono flex items-center gap-1">
-                                <span className="text-gray-500">ID:</span>
-                                <span className="text-amber-400/90">{sKey}</span>
-                              </span>
+                              {/* Devotional Service Title & Sub */}
+                              <td className="py-3 px-4">
+                                <div className="flex flex-col">
+                                  <span className="font-bold text-gray-100 group-hover:text-[#FFB300] transition text-sm">
+                                    {service.title}
+                                  </span>
+                                  <span className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">
+                                    {service.sub || 'Step-by-step sacred rituals'}
+                                  </span>
+                                </div>
+                              </td>
 
-                              <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                <label
-                                  title="Upload / Replace Category Image"
-                                  className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-emerald-400 rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition cursor-pointer"
-                                >
-                                  <Upload className="w-3 h-3 text-emerald-400" />
-                                  <span>Image</span>
-                                  <input
-                                    type="file"
-                                    accept="image/png, image/jpeg, image/webp"
-                                    onChange={(e) => handleQuickServiceArtworkUpload(service.id || service.serviceId, e)}
-                                    className="hidden"
-                                  />
-                                </label>
+                              {/* Canonical Key */}
+                              <td className="py-3 px-4">
+                                <span className="text-[11px] font-mono px-2 py-0.5 bg-[#141414] border border-[#2C2C2C] text-amber-400/90 rounded">
+                                  {sKey}
+                                </span>
+                              </td>
+
+                              {/* Route */}
+                              <td className="py-3 px-4">
+                                <span className="text-[11px] font-mono px-2 py-0.5 bg-[#141414] border border-[#2C2C2C] text-gray-400 rounded">
+                                  {service.url}
+                                </span>
+                              </td>
+
+                              {/* Subcategories count & link */}
+                              <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                                 <button
                                   type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const sKey = service.serviceId || service.id;
+                                  onClick={() => {
                                     setSelectedParentCategoryFilter(sKey);
                                     loadSubcategories(1, '', selectedLang, sKey);
                                     setActiveTab('subcategories');
                                   }}
-                                  title="Manage Subcategories under this Category"
-                                  className="px-2 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 rounded border border-amber-500/30 flex items-center gap-1 text-[11px] font-semibold transition"
+                                  title="View subcategories in this category"
+                                  className="inline-flex items-center justify-center min-w-[2.2rem] px-2.5 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-full font-bold font-mono text-xs transition shadow-sm hover:scale-105"
                                 >
-                                  <Layers className="w-3 h-3 text-amber-400" />
-                                  <span>Subcategories</span>
+                                  <span>{subCount}</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleOpenViewService(service, e)}
-                                  title="View Details by ID"
-                                  className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-white rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
-                                >
-                                  <Eye className="w-3 h-3 text-sky-400" />
-                                  <span>View</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleOpenEditService(service, e)}
-                                  title="Edit Devotional Service"
-                                  className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-amber-400 rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
-                                >
-                                  <Edit3 className="w-3 h-3 text-amber-400" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDeleteCategoryService(service, e)}
-                                  title="Delete Devotional Service"
-                                  className="px-2 py-1 bg-[#141414] hover:bg-rose-950/40 text-gray-300 hover:text-red-400 rounded border border-[#2C2C2C] hover:border-red-900/40 flex items-center gap-1 text-[11px] font-semibold transition"
-                                >
-                                  <Trash2 className="w-3 h-3 text-red-400" />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                              </td>
+
+                              {/* Status */}
+                              <td className="py-3 px-4 text-center">
+                                {renderStatusBadge(service.status, service.isActive)}
+                              </td>
+
+                              {/* Actions */}
+                              <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenViewService(service, e)}
+                                    title="View Details by ID"
+                                    className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-white rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
+                                  >
+                                    <Eye className="w-3 h-3 text-sky-400" />
+                                    <span>View</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenEditService(service, e)}
+                                    title="Edit Devotional Service"
+                                    className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-amber-400 rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
+                                  >
+                                    <Edit3 className="w-3 h-3 text-amber-400" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleDeleteCategoryService(service, e)}
+                                    title="Delete Devotional Service"
+                                    className="px-2 py-1 bg-[#141414] hover:bg-rose-950/40 text-gray-300 hover:text-red-400 rounded border border-[#2C2C2C] hover:border-red-900/40 flex items-center gap-1 text-[11px] font-semibold transition"
+                                  >
+                                    <Trash2 className="w-3 h-3 text-red-400" />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Server-Side Pagination Footer */}
+                  <div className="p-4 border-t border-[#2C2C2C] flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#151515]">
+                    <div className="flex items-center gap-3 text-xs text-gray-400">
+                      <span>
+                        Showing page <strong className="text-gray-200">{servicePage}</strong> of <strong className="text-gray-200">{serviceTotalPages}</strong> (Total <strong className="text-gray-200">{serviceTotalCount}</strong> devotional services)
+                      </span>
+                      <span className="text-neutral-600">|</span>
+                      <div className="flex items-center gap-1.5">
+                        <span>Rows per page:</span>
+                        <select
+                          value={serviceLimit}
+                          onChange={(e) => {
+                            const newLim = Number(e.target.value);
+                            setServiceLimit(newLim);
+                            loadCategoryServices(1, serviceSearch, serviceStatusFilter, newLim);
+                          }}
+                          className="bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-amber-500"
+                        >
+                          <option value={5}>5</option>
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        disabled={servicePage <= 1}
+                        onClick={() => loadCategoryServices(servicePage - 1, serviceSearch, serviceStatusFilter, serviceLimit)}
+                        className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>Prev</span>
+                      </button>
+                      <span className="text-xs font-semibold px-2 text-amber-400">{servicePage} / {serviceTotalPages}</span>
+                      <button
+                        disabled={servicePage >= serviceTotalPages}
+                        onClick={() => loadCategoryServices(servicePage + 1, serviceSearch, serviceStatusFilter, serviceLimit)}
+                        className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -4632,9 +5861,20 @@ export default function EnterpriseSuperAdminDashboard() {
                     {/* Visual Card Banner */}
                     <div className="bg-gradient-to-r from-[#241F14] to-[#1A1A1A] border border-[#3A3220] rounded-xl p-4 flex items-center justify-between gap-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-14 h-14 rounded-xl bg-[#2A2A2A] border border-[#FFB300]/40 flex items-center justify-center flex-shrink-0 shadow-lg">
-                          {renderServiceIcon(selectedViewService.icon || selectedViewService.id)}
-                        </div>
+                        {(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id]) ? (
+                          <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center flex-shrink-0 overflow-hidden shadow-lg p-1">
+                            <img
+                              src={resolveArtworkUrl(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id])}
+                              alt={selectedViewService.title}
+                              className="w-full h-full object-contain opacity-90 drop-shadow"
+                              onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-14 h-14 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center flex-shrink-0 shadow-lg text-gray-500">
+                            <ImageIcon className="w-6 h-6" />
+                          </div>
+                        )}
                         <div>
                           <h4 className="text-base font-bold text-gray-100">{selectedViewService.title}</h4>
                           <p className="text-xs text-amber-300 font-medium">{selectedViewService.sub || 'Step-by-step sacred rituals'}</p>
@@ -4643,14 +5883,6 @@ export default function EnterpriseSuperAdminDashboard() {
                           </span>
                         </div>
                       </div>
-                      {(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id]) && (
-                        <img
-                          src={resolveArtworkUrl(selectedViewService.artwork || categoryArtworkMap[selectedViewService.serviceId || selectedViewService.id])}
-                          alt={selectedViewService.title}
-                          className="w-14 h-14 object-contain opacity-90 drop-shadow"
-                          onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
-                        />
-                      )}
                     </div>
 
                     {/* Metadata Grid */}
@@ -4669,14 +5901,7 @@ export default function EnterpriseSuperAdminDashboard() {
                       </div>
                       <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Portal Status</span>
-                        <span className={`inline-flex items-center gap-1 font-semibold ${selectedViewService.isActive !== false ? 'text-emerald-400' : 'text-gray-400'}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${selectedViewService.isActive !== false ? 'bg-emerald-400 animate-pulse' : 'bg-gray-400'}`} />
-                          {selectedViewService.isActive !== false ? 'Active & Published' : 'Draft / Inactive'}
-                        </span>
-                      </div>
-                      <div className="col-span-2 bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
-                        <span className="text-[10px] uppercase tracking-wider text-gray-400 block font-semibold mb-1">Assigned Icon Glyph</span>
-                        <span className="text-gray-300 font-mono">{selectedViewService.icon || 'Sparkles'}</span>
+                        {renderStatusBadge(selectedViewService.status, selectedViewService.isActive)}
                       </div>
                     </div>
 
@@ -4803,47 +6028,19 @@ export default function EnterpriseSuperAdminDashboard() {
                         </div>
                       </div>
 
-                      {/* Icon & Display Order */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Icon Glyph
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-lg bg-[#141414] border border-[#2C2C2C] flex items-center justify-center text-amber-400 flex-shrink-0">
-                              {renderServiceIcon(editingCategoryService.icon || 'Sparkles')}
-                            </div>
-                            <select
-                              value={editingCategoryService.icon || 'Sparkles'}
-                              onChange={(e) => setEditingCategoryService({ ...editingCategoryService, icon: e.target.value })}
-                              className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
-                            >
-                              <option value="Flame">Flame (Pooja / Fire Rituals)</option>
-                              <option value="BookOpen">BookOpen (Stotras / Sacred Books)</option>
-                              <option value="Scroll">Scroll (Daily Slokas / Mantras)</option>
-                              <option value="Music">Music (Bhajans & Songs)</option>
-                              <option value="Tv">Tv (Live Darshan / Streaming)</option>
-                              <option value="Calendar">Calendar (Panchangam / Timings)</option>
-                              <option value="Sparkles">Sparkles (Festivals / Celebrations)</option>
-                              <option value="Landmark">Landmark (Temples / Shrines)</option>
-                              <option value="HeartHandshake">HeartHandshake (Annadanam / Seva)</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Display Order
-                          </label>
-                          <input
-                            type="number"
-                            min="1"
-                            max="99"
-                            value={editingCategoryService.displayOrder || 1}
-                            onChange={(e) => setEditingCategoryService({ ...editingCategoryService, displayOrder: parseInt(e.target.value, 10) || 1 })}
-                            className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
-                          />
-                        </div>
+                      {/* Display Order */}
+                      <div>
+                        <label className="text-xs font-semibold text-gray-300 block mb-1">
+                          Display Order
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="99"
+                          value={editingCategoryService.displayOrder || 1}
+                          onChange={(e) => setEditingCategoryService({ ...editingCategoryService, displayOrder: parseInt(e.target.value, 10) || 1 })}
+                          className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                        />
                       </div>
 
                       {/* Artwork Image Upload & URL */}
@@ -4898,18 +6095,27 @@ export default function EnterpriseSuperAdminDashboard() {
                         </div>
                       </div>
 
-                      {/* Active Status Checkbox */}
-                      <div className="flex items-center gap-2 pt-1">
-                        <input
-                          type="checkbox"
-                          id="serviceActiveToggle"
-                          checked={editingCategoryService.isActive !== false}
-                          onChange={(e) => setEditingCategoryService({ ...editingCategoryService, isActive: e.target.checked })}
-                          className="w-4 h-4 rounded border-[#333] text-amber-500 focus:ring-amber-400 focus:ring-offset-0 bg-[#141414]"
-                        />
-                        <label htmlFor="serviceActiveToggle" className="text-xs text-gray-200 font-medium cursor-pointer">
-                          Publish this Devotional Service on Website & Mobile App
+                      {/* Service Status Selector */}
+                      <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
+                        <label className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block mb-1">
+                          Service Status
                         </label>
+                        <select
+                          value={editingCategoryService.status || (editingCategoryService.isActive !== false ? 'active' : 'inactive')}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEditingCategoryService({
+                              ...editingCategoryService,
+                              status: val,
+                              isActive: val === 'active'
+                            });
+                          }}
+                          className="w-full bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs text-[#FFB300] font-semibold focus:outline-none focus:border-[#FFB300]"
+                        >
+                          <option value="active">Active (Visible & Published on Website & App)</option>
+                          <option value="coming_soon">Coming Soon (Upcoming Preview)</option>
+                          <option value="inactive">Inactive (Hidden / Draft)</option>
+                        </select>
                       </div>
 
                       {/* Modal Buttons */}
@@ -5007,11 +6213,16 @@ export default function EnterpriseSuperAdminDashboard() {
                       className="bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-emerald-400 focus:outline-none focus:border-[#FFB300]"
                     >
                       <option value="en">English (English)</option>
-                      <option value="te">Telugu (తెలుగు)</option>
-                      <option value="kn">Kannada (ಕನ್ನಡ)</option>
-                      <option value="ta">Tamil (தமிழ்)</option>
-                      <option value="ml">Malayalam (മലയാളം)</option>
-                      <option value="hi">Hindi (हिन्दी)</option>
+                      <option value="te">Telugu (à°¤à±†à°²à±à°—à±)</option>
+                      <option value="kn">Kannada (à²•à²¨à³à²¨à²¡)</option>
+                      <option value="ta">Tamil (à®¤à®®à®¿à®´à¯)</option>
+                      <option value="ml">Malayalam (à´®à´²à´¯à´¾à´³à´‚)</option>
+                      <option value="hi">Hindi (à¤¹à¤¿à¤¨à¥à¤¦à¥€)</option>
+                      <option value="te">Telugu (Ã Â°Â¤Ã Â±â€ Ã Â°Â²Ã Â±ÂÃ Â°â€”Ã Â±Â)</option>
+                      <option value="kn">Kannada (Ã Â²â€¢Ã Â²Â¨Ã Â³ÂÃ Â²Â¨Ã Â²Â¡)</option>
+                      <option value="ta">Tamil (Ã Â®Â¤Ã Â®Â®Ã Â®Â¿Ã Â®Â´Ã Â¯Â)</option>
+                      <option value="ml">Malayalam (Ã Â´Â®Ã Â´Â²Ã Â´Â¯Ã Â´Â¾Ã Â´Â³Ã Â´â€š)</option>
+                      <option value="hi">Hindi (Ã Â¤Â¹Ã Â¤Â¿Ã Â¤Â¨Ã Â¥ÂÃ Â¤Â¦Ã Â¥â‚¬)</option>
                     </select>
                   </div>
 
@@ -5111,7 +6322,8 @@ export default function EnterpriseSuperAdminDashboard() {
                             </td>
                             <td className="py-3 px-4">
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-950/80 text-amber-300 border border-amber-800/40">
-                                <span>🕉️</span>
+                                <span>ðŸ•‰ï¸</span>
+                                <span>Ã°Å¸â€¢â€°Ã¯Â¸Â</span>
                                 <span>{t.deityName || t.deityId || 'Lord Ayyappa'}</span>
                               </span>
                             </td>
@@ -5207,40 +6419,42 @@ export default function EnterpriseSuperAdminDashboard() {
 
           {/* IN-PAGE NORMAL PAGE MODE: VIEW DETAILS (SANCTUM GREEN & GOLD SACRED PREVIEW) */}
           {pageMode === 'VIEW_CATEGORY' && viewDetail && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Top Navigation: Back to List on top of the card */}
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageMode('LIST');
+                    setViewDetail(null);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 hover:text-white text-xs font-semibold transition inline-flex items-center gap-2 border border-[#1E5C41] shadow hover:border-[#FFB300]/50"
+                >
+                  <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
+                  <span>Back to List</span>
+                </button>
+              </div>
+
               {/* In-page Header: Logo Colors Sanctum Green & Divine Gold */}
               <div className="bg-[#071C14] rounded-xl border border-[#1A4E38] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPageMode('LIST');
-                      setViewDetail(null);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 text-xs font-semibold transition flex items-center gap-1.5 border border-[#1E5C41] shadow"
-                  >
-                    <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
-                    <span>Back to List</span>
-                  </button>
-                  <div>
-                    <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#FFB300]" />
-                      <span>
-                        {viewDetail.isType
-                          ? 'Devotional Subcategory Type / Sacred Verse'
-                          : viewDetail.isSubcategory || viewDetail.parentId
-                            ? 'Devotional Subcategory Sanctum Details'
-                            : 'Devotional Master Category'}
-                      </span>
-                    </h3>
-                    <p className="text-xs text-emerald-400/80">
+                <div>
+                  <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#FFB300]" />
+                    <span>
                       {viewDetail.isType
-                        ? `Type DB Record #${viewDetail.id} — Linked to Subcategory`
+                        ? 'Devotional Subcategory Type / Sacred Verse'
                         : viewDetail.isSubcategory || viewDetail.parentId
-                          ? `Subcategory Record #${viewDetail.id} — Live Sanctum Worship Flow`
-                          : `Master Category Record #${viewDetail.id}`}
-                    </p>
-                  </div>
+                          ? 'Devotional Subcategory Sanctum Details'
+                          : 'Devotional Master Category'}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-emerald-400/80">
+                    {viewDetail.isType
+                      ? `Type DB Record #${viewDetail.id} â€” Linked to Subcategory`
+                      : viewDetail.isSubcategory || viewDetail.parentId
+                        ? `Subcategory Record #${viewDetail.id} â€” Live Sanctum Worship Flow`
+                        : `Master Category Record #${viewDetail.id}`}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -5267,64 +6481,89 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (viewDetail.isType) {
-                        const match = devotionalContent.find(c => String(c.id) === String(viewDetail.id));
-                        if (match) {
-                          handleOpenEditType(match);
-                        } else {
-                          handleOpenEditType({
-                            id: Number(viewDetail.id),
-                            categoryId: Number(viewDetail.parentId),
+                  {/* Action Buttons: Edit and Delete Side by Side */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (viewDetail.isType) {
+                          const match = devotionalContent.find(c => String(c.id) === String(viewDetail.id));
+                          if (match) {
+                            handleOpenEditType(match);
+                          } else {
+                            handleOpenEditType({
+                              id: Number(viewDetail.id),
+                              categoryId: Number(viewDetail.parentId),
+                              title: viewDetail.title,
+                              slug: viewDetail.slug,
+                              sacredText: viewDetail.sacredText,
+                              meaning: viewDetail.meaning,
+                              isPublished: viewDetail.isPublished !== false
+                            });
+                          }
+                        } else if (viewDetail.isSubcategory || viewDetail.parentId) {
+                          handleOpenEditSubcategory({
+                            id: String(viewDetail.id),
                             title: viewDetail.title,
                             slug: viewDetail.slug,
-                            sacredText: viewDetail.sacredText,
-                            meaning: viewDetail.meaning,
-                            isPublished: viewDetail.isPublished !== false
+                            parentId: Number(viewDetail.parentId) || 1,
+                            description: viewDetail.description || '',
+                            displayOrder: viewDetail.displayOrder || 1,
+                            imageUrl: viewDetail.imageUrl || '',
+                            parentTitle: viewDetail.parentTitle || 'Pooja Vidhanam',
                           });
-                        }
-                      } else if (viewDetail.isSubcategory || viewDetail.parentId) {
-                        handleOpenEditSubcategory({
-                          id: String(viewDetail.id),
-                          title: viewDetail.title,
-                          slug: viewDetail.slug,
-                          parentId: Number(viewDetail.parentId) || 1,
-                          description: viewDetail.description || '',
-                          displayOrder: viewDetail.displayOrder || 1,
-                          imageUrl: viewDetail.imageUrl || '',
-                          parentTitle: viewDetail.parentTitle || 'Pooja Vidhanam',
-                        });
-                      } else {
-                        const matchingCat = categories.find(c => String(c.id) === String(viewDetail.id));
-                        if (matchingCat) {
-                          handleOpenEditCategory(matchingCat);
                         } else {
-                          setEditingId(viewDetail.id);
-                          setFormTitle(viewDetail.title);
-                          setFormSlug(viewDetail.slug);
-                          setFormIsAudio(viewDetail.isAudio);
-                          setFormDescription(viewDetail.description || '');
-                          setPageMode('EDIT_CATEGORY');
+                          const matchingCat = categories.find(c => String(c.id) === String(viewDetail.id));
+                          if (matchingCat) {
+                            handleOpenEditCategory(matchingCat);
+                          } else {
+                            setEditingId(viewDetail.id);
+                            setFormTitle(viewDetail.title);
+                            setFormSlug(viewDetail.slug);
+                            setFormIsAudio(viewDetail.isAudio);
+                            setFormDescription(viewDetail.description || '');
+                            setPageMode('EDIT_CATEGORY');
+                          }
                         }
-                      }
-                    }}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] font-bold text-xs rounded-lg transition shadow-lg shadow-amber-500/20"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit This Record</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPageMode('LIST');
-                      setViewDetail(null);
-                    }}
-                    className="px-4 py-2 bg-[#0D2E21] hover:bg-[#133F2E] border border-[#1E5C41] rounded-lg text-gray-200 font-semibold text-xs transition"
-                  >
-                    Close
-                  </button>
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] font-bold text-xs rounded-lg transition shadow-lg shadow-amber-500/20"
+                      title="Edit this record"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (viewDetail.isType) {
+                          if (confirm(`Archive type / sacred verse "${viewDetail.title}" (#${viewDetail.id})?`)) {
+                            await handleDeleteContent(Number(viewDetail.id), viewDetail.title);
+                            setPageMode('LIST');
+                            setViewDetail(null);
+                          }
+                        } else if (viewDetail.isSubcategory || viewDetail.parentId) {
+                          if (confirm(`Archive subcategory "${viewDetail.title}" (#${viewDetail.id})?`)) {
+                            await handleDeleteSubcategory(String(viewDetail.id), viewDetail.title);
+                            setPageMode('LIST');
+                            setViewDetail(null);
+                          }
+                        } else {
+                          if (confirm(`Archive category "${viewDetail.title}" (#${viewDetail.id})?`)) {
+                            await handleDeleteCategory(viewDetail.id, viewDetail.title);
+                            setPageMode('LIST');
+                            setViewDetail(null);
+                          }
+                        }
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-red-950/60 hover:bg-red-900/80 border border-red-700/60 text-red-300 hover:text-white font-bold text-xs rounded-lg transition shadow-lg shadow-red-900/20"
+                      title="Delete this record"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+
                 </div>
               </div>
 
@@ -5465,23 +6704,6 @@ export default function EnterpriseSuperAdminDashboard() {
 
                     {/* Scroll Canvas with Sanctum Green & Divine Gold Typography */}
                     <div className="bg-gradient-to-b from-[#082218] via-[#0A291E] to-[#071D15] p-6 text-center text-xs leading-relaxed max-h-[760px] overflow-y-auto space-y-5">
-
-                      {/* Top Sacred Arch Motif (Lotus Filigree) in Gold */}
-                      <div className="flex justify-center pt-2">
-                        <svg className="w-16 h-8 text-[#FFB300] opacity-80" viewBox="0 0 100 40" fill="currentColor">
-                          <path d="M50 0 C40 15, 20 20, 0 20 C20 25, 45 35, 50 40 C55 35, 80 25, 100 20 C80 20, 60 15, 50 0 Z"></path>
-                        </svg>
-                      </div>
-
-                      {/* Initial Sacred Invocations */}
-                      <div className="space-y-1 text-sm font-semibold text-[#FDE68A]">
-                        <p>śrī mahāgaṇādhipatayē namaḥ</p>
-                        <p>śrī gurubhyō namaḥ</p>
-                        <p className="font-bold text-[#FFB300]">hariḥ ōṁ</p>
-                      </div>
-
-                      <div className="border-b border-dotted border-[#D4AF37]/40 w-3/4 mx-auto my-3"></div>
-
                       {/* Case A: If Attached Devotional Types / Verses Exist in Contents */}
                       {viewDetail.contents && viewDetail.contents.length > 0 ? (
                         <div className="space-y-6">
@@ -5618,6 +6840,10 @@ export default function EnterpriseSuperAdminDashboard() {
                           {viewDetail.isAudio ? '🎵 Audio Chanting' : '📜 Vidhanam Text'}
                         </span>
                       </div>
+                      <div className="bg-[#061A13] p-3 rounded-lg border border-[#16422F] col-span-2 flex items-center justify-between">
+                        <span className="text-[10px] text-gray-400 uppercase font-semibold">Subcategory Status</span>
+                        <div>{renderStatusBadge(viewDetail.status, viewDetail.isActive)}</div>
+                      </div>
                     </div>
 
                     {/* Subcategory Artwork Image Preview */}
@@ -5640,6 +6866,89 @@ export default function EnterpriseSuperAdminDashboard() {
                         </div>
                       </div>
                     )}
+
+                    {/* Quick Action Buttons: Edit and Delete Side by Side */}
+                    <div className="pt-3 border-t border-[#16422F] flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (viewDetail.isType) {
+                            const match = devotionalContent.find(c => String(c.id) === String(viewDetail.id));
+                            if (match) {
+                              handleOpenEditType(match);
+                            } else {
+                              handleOpenEditType({
+                                id: Number(viewDetail.id),
+                                categoryId: Number(viewDetail.parentId),
+                                title: viewDetail.title,
+                                slug: viewDetail.slug,
+                                sacredText: viewDetail.sacredText,
+                                meaning: viewDetail.meaning,
+                                isPublished: viewDetail.isPublished !== false
+                              });
+                            }
+                          } else if (viewDetail.isSubcategory || viewDetail.parentId) {
+                            handleOpenEditSubcategory({
+                              id: String(viewDetail.id),
+                              title: viewDetail.title,
+                              slug: viewDetail.slug,
+                              parentId: Number(viewDetail.parentId) || 1,
+                              description: viewDetail.description || '',
+                              displayOrder: viewDetail.displayOrder || 1,
+                              imageUrl: viewDetail.imageUrl || '',
+                              parentTitle: viewDetail.parentTitle || 'Pooja Vidhanam',
+                            });
+                          } else {
+                            const matchingCat = categories.find(c => String(c.id) === String(viewDetail.id));
+                            if (matchingCat) {
+                              handleOpenEditCategory(matchingCat);
+                            } else {
+                              setEditingId(viewDetail.id);
+                              setFormTitle(viewDetail.title);
+                              setFormSlug(viewDetail.slug);
+                              setFormIsAudio(viewDetail.isAudio);
+                              setFormDescription(viewDetail.description || '');
+                              setPageMode('EDIT_CATEGORY');
+                            }
+                          }
+                        }}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] font-bold text-xs rounded-lg transition shadow"
+                        title="Edit this record"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (viewDetail.isType) {
+                            if (confirm(`Archive type / sacred verse "${viewDetail.title}" (#${viewDetail.id})?`)) {
+                              await handleDeleteContent(Number(viewDetail.id), viewDetail.title);
+                              setPageMode('LIST');
+                              setViewDetail(null);
+                            }
+                          } else if (viewDetail.isSubcategory || viewDetail.parentId) {
+                            if (confirm(`Archive subcategory "${viewDetail.title}" (#${viewDetail.id})?`)) {
+                              await handleDeleteSubcategory(String(viewDetail.id), viewDetail.title);
+                              setPageMode('LIST');
+                              setViewDetail(null);
+                            }
+                          } else {
+                            if (confirm(`Archive category "${viewDetail.title}" (#${viewDetail.id})?`)) {
+                              await handleDeleteCategory(viewDetail.id, viewDetail.title);
+                              setPageMode('LIST');
+                              setViewDetail(null);
+                            }
+                          }
+                        }}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-red-950/60 hover:bg-red-900/80 border border-red-700/60 text-red-300 hover:text-white font-bold text-xs rounded-lg transition shadow"
+                        title="Delete this record"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Multi-Language Database Translations */}
@@ -5718,59 +7027,7 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
                   )}
 
-                  {/* Chanting Steps Sequence (Ordered) */}
-                  <div className="bg-[#082219] border border-[#1A4E38] rounded-xl p-5 shadow-xl space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#16422F]">
-                      <span className="text-xs font-bold text-gray-200 uppercase tracking-wide">
-                        Chanting Sequence &amp; Steps
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCreateType(viewDetail.id)}
-                        className="px-2.5 py-1 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] rounded-lg text-xs font-bold transition flex items-center gap-1 shadow"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Step</span>
-                      </button>
-                    </div>
 
-                    {viewDetail.contents && viewDetail.contents.length > 0 ? (
-                      <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1 text-xs">
-                        {viewDetail.contents.map((step, idx) => (
-                          <div
-                            key={step.id || idx}
-                            className="bg-[#061A13] p-3 rounded-lg border border-[#16422F] hover:border-[#FFB300]/40 transition flex items-center justify-between gap-3 group"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-[#FFB300] font-bold text-[10px]">#{idx + 1}</span>
-                                <span className="font-semibold text-gray-100 truncate">{step.title}</span>
-                              </div>
-                              {step.sacredText && (
-                                <p className="text-gray-400 text-[11px] truncate mt-0.5">{step.sacredText}</p>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditType(step as any)}
-                                className="p-1.5 hover:bg-[#0E2F23] rounded text-[#FFB300] transition"
-                                title="Edit this Step / Verse"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="p-6 text-center text-xs text-gray-400 bg-[#061A13] rounded-lg border border-[#16422F]">
-                        <BookOpen className="w-6 h-6 mx-auto mb-2 text-[#FFB300] opacity-60" />
-                        <p className="font-semibold text-gray-300">No subcategory types / verses attached yet.</p>
-                        <p className="text-[11px] text-gray-400 mt-1">Click &quot;+ Add Step&quot; above to create worship steps and recitations under this subcategory.</p>
-                      </div>
-                    )}
-                  </div>
 
                 </div>
 
@@ -5781,27 +7038,29 @@ export default function EnterpriseSuperAdminDashboard() {
 
           {/* IN-PAGE NORMAL PAGE MODE: CREATE / EDIT CATEGORY (SANCTUM GREEN & GOLD LAYOUT MATCHING VIEW DETAILED) */}
           {pageMode === 'EDIT_CATEGORY' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Top Navigation: Back to List on top of the card */}
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setPageMode('LIST')}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 hover:text-white text-xs font-semibold transition inline-flex items-center gap-2 border border-[#1E5C41] shadow hover:border-[#FFB300]/50"
+                >
+                  <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
+                  <span>Back to List</span>
+                </button>
+              </div>
+
               {/* Header: Sanctum Green & Divine Gold */}
               <div className="bg-[#071C14] rounded-xl border border-[#1A4E38] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPageMode('LIST')}
-                    className="px-3 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 text-xs font-semibold transition flex items-center gap-1.5 border border-[#1E5C41] shadow"
-                  >
-                    <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
-                    <span>Back to Categories</span>
-                  </button>
-                  <div>
-                    <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#FFB300]" />
-                      <span>{editingId ? 'Edit Devotional Category' : 'Create New Devotional Category'}</span>
-                    </h3>
-                    <p className="text-xs text-emerald-400/80">
-                      {editingId ? `Master Category Record #${editingId} — Sanctum Pillar` : 'New Master Category Record'}
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#FFB300]" />
+                    <span>{editingId ? 'Edit Devotional Category' : 'Create New Devotional Category'}</span>
+                  </h3>
+                  <p className="text-xs text-emerald-400/80">
+                    {editingId ? `Master Category Record #${editingId} — Sanctum Pillar` : 'New Master Category Record'}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -5975,20 +7234,6 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
 
                     <div className="bg-gradient-to-b from-[#082218] via-[#0A291E] to-[#071D15] p-5 text-center text-xs leading-relaxed max-h-[500px] overflow-y-auto space-y-4">
-                      <div className="flex justify-center pt-1">
-                        <svg className="w-12 h-6 text-[#FFB300] opacity-80" viewBox="0 0 100 40" fill="currentColor">
-                          <path d="M50 0 C40 15, 20 20, 0 20 C20 25, 45 35, 50 40 C55 35, 80 25, 100 20 C80 20, 60 15, 50 0 Z"></path>
-                        </svg>
-                      </div>
-
-                      <div className="space-y-0.5 text-xs font-semibold text-[#FDE68A]">
-                        <p>śrī mahāgaṇādhipatayē namaḥ</p>
-                        <p>śrī gurubhyō namaḥ</p>
-                        <p className="font-bold text-[#FFB300]">hariḥ ōṁ</p>
-                      </div>
-
-                      <div className="border-b border-dotted border-[#D4AF37]/40 w-3/4 mx-auto my-2"></div>
-
                       <h4 className="text-base font-bold text-[#FFB300] tracking-wide">
                         {formTitle || 'Master Devotional Category'}
                       </h4>
@@ -6041,30 +7286,33 @@ export default function EnterpriseSuperAdminDashboard() {
 
           {/* IN-PAGE NORMAL PAGE MODE: CREATE / EDIT SUBCATEGORY (SANCTUM GREEN & GOLD LAYOUT MATCHING VIEW DETAILED) */}
           {pageMode === 'EDIT_SUBCATEGORY' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Top Navigation: Back to List on top of the card */}
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPageMode('LIST');
+                    setEditingSubId(null);
+                    setViewDetail(null);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 hover:text-white text-xs font-semibold transition inline-flex items-center gap-2 border border-[#1E5C41] shadow hover:border-[#FFB300]/50"
+                >
+                  <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
+                  <span>Back to List</span>
+                </button>
+              </div>
+
               {/* Header: Sanctum Green & Divine Gold */}
               <div className="bg-[#071C14] rounded-xl border border-[#1A4E38] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPageMode('LIST');
-                      setViewDetail(null);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 text-xs font-semibold transition flex items-center gap-1.5 border border-[#1E5C41] shadow"
-                  >
-                    <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
-                    <span>Back to List</span>
-                  </button>
-                  <div>
-                    <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#FFB300]" />
-                      <span>{editingSubId ? 'Edit Devotional Subcategory Sanctum Details' : 'Create Devotional Subcategory'}</span>
-                    </h3>
-                    <p className="text-xs text-emerald-400/80">
-                      {editingSubId ? `Subcategory Record #${editingSubId} — Live Sanctum Worship Flow` : 'New Sacred Subcategory Record'}
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#FFB300]" />
+                    <span>{editingSubId ? 'Edit Devotional Subcategory Sanctum Details' : 'Create Devotional Subcategory'}</span>
+                  </h3>
+                  <p className="text-xs text-emerald-400/80">
+                    {editingSubId ? `Subcategory Record #${editingSubId} — Live Sanctum Worship Flow` : 'New Sacred Subcategory Record'}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -6093,21 +7341,11 @@ export default function EnterpriseSuperAdminDashboard() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setPageMode('LIST');
-                      setViewDetail(null);
-                    }}
-                    className="px-4 py-2 bg-[#0D2E21] hover:bg-[#133F2E] border border-[#1E5C41] rounded-lg text-gray-200 font-semibold text-xs transition"
-                  >
-                    Close
-                  </button>
-                  <button
-                    type="button"
                     onClick={handleSaveSubcategory}
                     className="flex items-center gap-1.5 px-5 py-2 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] font-bold text-xs rounded-lg transition shadow-lg shadow-amber-500/20"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>Save Subcategory to MySQL</span>
+                    <span>Save</span>
                   </button>
                 </div>
               </div>
@@ -6210,23 +7448,6 @@ export default function EnterpriseSuperAdminDashboard() {
 
                     {/* Scroll Canvas with Sanctum Green & Divine Gold Typography */}
                     <div className="bg-gradient-to-b from-[#082218] via-[#0A291E] to-[#071D15] p-6 text-center text-xs leading-relaxed max-h-[760px] overflow-y-auto space-y-5">
-
-                      {/* Top Sacred Arch Motif in Gold */}
-                      <div className="flex justify-center pt-2">
-                        <svg className="w-16 h-8 text-[#FFB300] opacity-80" viewBox="0 0 100 40" fill="currentColor">
-                          <path d="M50 0 C40 15, 20 20, 0 20 C20 25, 45 35, 50 40 C55 35, 80 25, 100 20 C80 20, 60 15, 50 0 Z"></path>
-                        </svg>
-                      </div>
-
-                      {/* Invocations */}
-                      <div className="space-y-1 text-sm font-semibold text-[#FDE68A]">
-                        <p>śrī mahāgaṇādhipatayē namaḥ</p>
-                        <p>śrī gurubhyō namaḥ</p>
-                        <p className="font-bold text-[#FFB300]">hariḥ ōṁ</p>
-                      </div>
-
-                      <div className="border-b border-dotted border-[#D4AF37]/40 w-3/4 mx-auto my-3"></div>
-
                       {/* Editable Sacred Notes & Full Lyrics Area */}
                       <div className="p-3.5 bg-[#061A13]/90 rounded-xl border border-[#1B563D] text-left max-w-md mx-auto space-y-2">
                         <div className="flex items-center justify-between">
@@ -6303,28 +7524,60 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
 
                     <div className="space-y-3 text-xs">
-                      {/* Parent Category & Total Steps */}
-                      <div className="grid grid-cols-2 gap-3">
+                      {/* Parent Category & God / Goddess (Deity) Selection - Pure DB-driven from API */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="bg-[#061A13] p-3 rounded-lg border border-[#16422F]">
-                          <label className="text-[10px] text-gray-400 uppercase block font-semibold mb-1">Parent Category *</label>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-[10px] text-gray-400 uppercase font-semibold">Parent Category *</label>
+                            <span className="text-[9px] text-emerald-400 font-mono">
+                              {parentLookupList.length > 0 ? `${parentLookupList.length} in DB` : 'Fetching...'}
+                            </span>
+                          </div>
                           <select
                             value={subFormParentId}
                             onChange={(e) => setSubFormParentId(Number(e.target.value))}
                             className="w-full bg-[#071C14] border border-[#1E5C41] rounded px-2.5 py-1.5 text-xs text-[#FEF08A] font-medium focus:outline-none focus:border-[#FFB300]"
                           >
-                            <option value="">-- Choose Parent --</option>
-                            {parentLookupList.map(p => (
+                            <option value="">-- Select Parent Category from DB --</option>
+                            {parentLookupList.map((p: any) => (
                               <option key={p.id} value={p.id}>
                                 {p.parentId ? `└── ${p.title}` : p.title}
                               </option>
                             ))}
                           </select>
                         </div>
+
                         <div className="bg-[#061A13] p-3 rounded-lg border border-[#16422F]">
-                          <span className="text-[10px] text-gray-400 uppercase block font-semibold mb-1">Total Steps / Types</span>
-                          <span className="text-[#FFB300] font-bold text-xs block pt-1.5">
-                            {viewDetail?.contents?.length || 0} Sacred Steps
-                          </span>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-[10px] text-[#FFB300] uppercase font-semibold flex items-center gap-1">
+                              <span>🕉️</span>
+                              <span>God / Goddess (Deity) *</span>
+                            </label>
+                            <span className="text-[9px] text-emerald-400 font-mono">
+                              {deities.length > 0 ? `${deities.length} in DB` : 'Fetching...'}
+                            </span>
+                          </div>
+                          <select
+                            value={subFormDeityId}
+                            onChange={(e) => setSubFormDeityId(e.target.value)}
+                            className="w-full bg-[#071C14] border border-[#1E5C41] rounded px-2.5 py-1.5 text-xs text-[#FEF08A] font-semibold focus:outline-none focus:border-[#FFB300]"
+                          >
+                            {deities.length === 0 ? (
+                              <option value="">Loading Deities from DB...</option>
+                            ) : (
+                              deities.map((d: any) => {
+                                const dId = d.slug || d.id;
+                                const dName = d.name || d.englishName || d.id;
+                                const dAlt = (d.teluguName && d.teluguName !== dName) ? d.teluguName : (d.alternateName || '');
+                                return (
+                                  <option key={dId} value={dId}>
+                                    🕉️ {dName}{dAlt ? ` (${dAlt})` : ''}
+                                  </option>
+                                );
+                              })
+                            )}
+                          </select>
+
                         </div>
                       </div>
 
@@ -6354,6 +7607,22 @@ export default function EnterpriseSuperAdminDashboard() {
                             className="w-full bg-[#071C14] border border-[#1E5C41] rounded px-2.5 py-1.5 text-xs text-[#FFB300] font-mono focus:outline-none focus:border-[#FFB300]"
                           />
                         </div>
+                      </div>
+
+                      {/* Subcategory Status */}
+                      <div className="bg-[#061A13] p-3 rounded-lg border border-[#16422F]">
+                        <label className="text-[10px] text-gray-400 uppercase block font-semibold mb-1">
+                          Subcategory Status
+                        </label>
+                        <select
+                          value={subFormStatus}
+                          onChange={(e) => setSubFormStatus(e.target.value)}
+                          className="w-full bg-[#071C14] border border-[#1E5C41] rounded px-2.5 py-1.5 text-xs text-[#FFB300] font-semibold focus:outline-none focus:border-[#FFB300]"
+                        >
+                          <option value="active">Active (Visible & Published)</option>
+                          <option value="coming_soon">Coming Soon (Upcoming Preview)</option>
+                          <option value="inactive">Inactive (Hidden / Draft)</option>
+                        </select>
                       </div>
 
                       {/* Sanctum Artwork */}
@@ -6420,7 +7689,7 @@ export default function EnterpriseSuperAdminDashboard() {
                           className="px-4 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] rounded-lg text-xs font-bold transition shadow-lg shadow-amber-500/20 flex items-center gap-1.5"
                         >
                           <Save className="w-3.5 h-3.5" />
-                          <span>Save Subcategory to MySQL</span>
+                          <span>Save</span>
                         </button>
                       </div>
                     </div>
@@ -6434,19 +7703,27 @@ export default function EnterpriseSuperAdminDashboard() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => openTranslationModal('categories', editingSubId || undefined, [
-                          { key: 'title', label: 'Subcategory Title', value: subFormTitle },
-                          { key: 'description', label: 'Sacred Notes', value: subFormDescription, isHtml: true }
-                        ], (trans, lang) => {
-                          if (trans.title) setSubFormTitle(trans.title);
-                          if (trans.description) setSubFormDescription(trans.description);
-                          if (lang) setSelectedLang(lang);
-                        })}
-                        className="bg-[#FFB300]/15 hover:bg-[#FFB300]/25 text-[#FFB300] border border-[#FFB300]/40 px-2.5 py-1 rounded text-[11px] font-semibold transition flex items-center gap-1"
+                        onClick={handleOpenSubcategoryTranslation}
+                        className="bg-[#FFB300]/15 hover:bg-[#FFB300]/25 text-[#FFB300] border border-[#FFB300]/40 px-2.5 py-1 rounded text-[11px] font-semibold transition flex items-center gap-1 shadow-sm"
+                        title="Auto-translate into English, Tamil, Kannada, & Hindi"
                       >
                         <Sparkles className="w-3 h-3 text-[#FFB300]" />
                         <span>✨ Translate (v3)</span>
                       </button>
+                    </div>
+
+                    {/* Dual Workflow Guidance Banner */}
+                    <div className="bg-[#061A13] border border-[#16422F] rounded-lg p-2.5 text-[11px] text-gray-300 space-y-1">
+                      <div className="flex items-center gap-1.5 font-bold text-amber-300 text-xs">
+                        <span>🌐</span>
+                        <span>Multi-Language Workflow</span>
+                      </div>
+                      <p className="text-gray-400">
+                        <strong className="text-amber-300/90">Way 1 (Auto):</strong> Click <span className="text-[#FFB300] font-semibold">&quot;✨ Translate (v3)&quot;</span> to select target languages and automatically translate &amp; save to MySQL.
+                      </p>
+                      <p className="text-gray-400">
+                        <strong className="text-amber-300/90">Way 2 (Manual):</strong> Click any DB Lang button (<span className="text-[#FFB300] font-mono">TE, EN, TA, KN, HI</span>) above to enter or paste custom text and save.
+                      </p>
                     </div>
 
                     {viewDetail?.translations && viewDetail.translations.length > 0 ? (
@@ -6538,59 +7815,7 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
                   )}
 
-                  {/* Card 4: Chanting Sequence & Steps (Ordered) */}
-                  <div className="bg-[#082219] border border-[#1A4E38] rounded-xl p-5 shadow-xl space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#16422F]">
-                      <span className="text-xs font-bold text-gray-200 uppercase tracking-wide">
-                        Chanting Sequence &amp; Steps
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCreateType(editingSubId || viewDetail?.id)}
-                        className="px-2.5 py-1 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] rounded-lg text-xs font-bold transition flex items-center gap-1 shadow"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Step</span>
-                      </button>
-                    </div>
 
-                    {viewDetail?.contents && viewDetail.contents.length > 0 ? (
-                      <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1 text-xs">
-                        {viewDetail.contents.map((step, idx) => (
-                          <div
-                            key={step.id || idx}
-                            className="bg-[#061A13] p-3 rounded-lg border border-[#16422F] hover:border-[#FFB300]/40 transition flex items-center justify-between gap-3 group"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-[#FFB300] font-bold text-[10px]">#{idx + 1}</span>
-                                <span className="font-semibold text-gray-100 truncate">{step.title}</span>
-                              </div>
-                              {step.sacredText && (
-                                <p className="text-gray-400 text-[11px] truncate mt-0.5">{step.sacredText}</p>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditType(step as any)}
-                                className="p-1.5 hover:bg-[#0E2F23] rounded text-[#FFB300] transition"
-                                title="Edit this Step / Verse"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="p-6 text-center text-xs text-gray-400 bg-[#061A13] rounded-lg border border-[#16422F]">
-                        <BookOpen className="w-6 h-6 mx-auto mb-2 text-[#FFB300] opacity-60" />
-                        <p className="font-semibold text-gray-300">No subcategory types / verses attached yet.</p>
-                        <p className="text-[11px] text-gray-400 mt-1">Click &quot;+ Add Step&quot; above to create worship steps and recitations under this subcategory.</p>
-                      </div>
-                    )}
-                  </div>
 
                 </div>
               </div>
@@ -6599,27 +7824,29 @@ export default function EnterpriseSuperAdminDashboard() {
 
           {/* IN-PAGE NORMAL PAGE MODE: CREATE / EDIT SUBCATEGORY TYPE (SANCTUM GREEN & GOLD LAYOUT MATCHING VIEW DETAILED) */}
           {pageMode === 'EDIT_TYPE' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Top Navigation: Back to List on top of the card */}
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setPageMode('LIST')}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 hover:text-white text-xs font-semibold transition inline-flex items-center gap-2 border border-[#1E5C41] shadow hover:border-[#FFB300]/50"
+                >
+                  <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
+                  <span>Back to List</span>
+                </button>
+              </div>
+
               {/* Header: Sanctum Green & Divine Gold */}
               <div className="bg-[#071C14] rounded-xl border border-[#1A4E38] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPageMode('LIST')}
-                    className="px-3 py-1.5 rounded-lg bg-[#0D2E21] hover:bg-[#133F2E] text-gray-200 text-xs font-semibold transition flex items-center gap-1.5 border border-[#1E5C41] shadow"
-                  >
-                    <ArrowLeft className="w-4 h-4 text-[#FFB300]" />
-                    <span>Back to Types</span>
-                  </button>
-                  <div>
-                    <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-[#FFB300]" />
-                      <span>{editingTypeId ? 'Edit Subcategory Type / Sacred Verse' : 'Create Subcategory Type / Sacred Verse'}</span>
-                    </h3>
-                    <p className="text-xs text-emerald-400/80">
-                      {editingTypeId ? `Type DB Record #${editingTypeId} — Chanting Verse &amp; Spiritual Meaning` : 'New Sacred Chanting Verse Record'}
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-[#FFB300]" />
+                    <span>{editingTypeId ? 'Edit Subcategory Type / Sacred Verse' : 'Create Subcategory Type / Sacred Verse'}</span>
+                  </h3>
+                  <p className="text-xs text-emerald-400/80">
+                    {editingTypeId ? `Type DB Record #${editingTypeId} — Chanting Verse &amp; Spiritual Meaning` : 'New Sacred Chanting Verse Record'}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -6838,17 +8065,21 @@ export default function EnterpriseSuperAdminDashboard() {
                         className="w-full bg-[#061A13] border border-[#1E5C41] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
                       />
                     </div>
-                    <div className="flex items-center gap-2 pt-6">
-                      <input
-                        type="checkbox"
-                        id="typeFormPublished"
-                        checked={typeFormIsPublished}
-                        onChange={(e) => setTypeFormIsPublished(e.target.checked)}
-                        className="w-4 h-4 rounded bg-[#061A13] border-[#1E5C41] text-[#FFB300] focus:ring-[#FFB300]"
-                      />
-                      <label htmlFor="typeFormPublished" className="text-gray-300 font-semibold cursor-pointer">
-                        Published and Active in Devotional App
-                      </label>
+                    <div>
+                      <label className="block font-bold text-gray-300 uppercase mb-1">Status</label>
+                      <select
+                        value={typeFormStatus}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTypeFormStatus(val);
+                          setTypeFormIsPublished(val === 'active');
+                        }}
+                        className="w-full bg-[#061A13] border border-[#1E5C41] rounded-lg px-3 py-2 text-[#FFB300] font-semibold focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="active">Active (Published &amp; Visible in App)</option>
+                        <option value="coming_soon">Coming Soon (Upcoming Preview)</option>
+                        <option value="inactive">Inactive (Hidden / Draft)</option>
+                      </select>
                     </div>
                   </div>
 
@@ -6917,22 +8148,6 @@ export default function EnterpriseSuperAdminDashboard() {
 
                     {/* Scroll Canvas with Sacred Text & Meaning */}
                     <div className="bg-gradient-to-b from-[#082218] via-[#0A291E] to-[#071D15] p-5 text-center text-xs leading-relaxed max-h-[500px] overflow-y-auto space-y-4">
-
-                      {/* Top Sacred Arch */}
-                      <div className="flex justify-center pt-1">
-                        <svg className="w-12 h-6 text-[#FFB300] opacity-80" viewBox="0 0 100 40" fill="currentColor">
-                          <path d="M50 0 C40 15, 20 20, 0 20 C20 25, 45 35, 50 40 C55 35, 80 25, 100 20 C80 20, 60 15, 50 0 Z"></path>
-                        </svg>
-                      </div>
-
-                      <div className="space-y-0.5 text-xs font-semibold text-[#FDE68A]">
-                        <p>śrī mahāgaṇādhipatayē namaḥ</p>
-                        <p>śrī gurubhyō namaḥ</p>
-                        <p className="font-bold text-[#FFB300]">hariḥ ōṁ</p>
-                      </div>
-
-                      <div className="border-b border-dotted border-[#D4AF37]/40 w-3/4 mx-auto my-2"></div>
-
                       {/* Step Title in Radiant Gold */}
                       <h4 className="text-sm font-bold text-[#FFB300] tracking-wide uppercase">
                         {typeFormTitle || 'Type / Verse Title'}
@@ -6997,10 +8212,8 @@ export default function EnterpriseSuperAdminDashboard() {
                         <span className="text-[#FFB300] font-mono truncate block">/{typeFormSlug || 'slug'}</span>
                       </div>
                       <div className="bg-[#061A13] p-2.5 rounded-lg border border-[#16422F]">
-                        <span className="text-[9px] text-gray-400 uppercase block font-semibold">Status</span>
-                        <span className={`font-semibold block ${typeFormIsPublished ? 'text-emerald-400' : 'text-amber-400'}`}>
-                          {typeFormIsPublished ? '✓ Published' : 'Draft'}
-                        </span>
+                        <span className="text-[9px] text-gray-400 uppercase block font-semibold mb-1">Status</span>
+                        {renderStatusBadge(typeFormStatus, typeFormIsPublished)}
                       </div>
                     </div>
                   </div>
@@ -7181,8 +8394,8 @@ export default function EnterpriseSuperAdminDashboard() {
                                     </div>
                                     <div className="font-mono text-[11px] text-amber-400/90 mt-0.5">/{item.slug}</div>
                                     {(item.subtitle || item.description) && (
-                                      <div className="text-[11px] text-gray-400 truncate max-w-sm mt-0.5" title={item.subtitle || item.description}>
-                                        {item.subtitle || item.description}
+                                      <div className="text-[11px] text-gray-400 truncate max-w-sm mt-0.5" title={stripHtml(item.subtitle || item.description)}>
+                                        {stripHtml(item.subtitle || item.description)}
                                       </div>
                                     )}
                                   </td>
@@ -7200,7 +8413,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                       title="View subcategories under this category"
                                     >
                                       <Layers className="w-3.5 h-3.5" />
-                                      <span>{item.subcategoriesCount || 0} subcategories</span>
+                                      <span className="font-bold">{item.subcategoriesCount || 0}</span>
                                     </button>
                                   </td>
                                   <td className="px-6 py-4">
@@ -7297,48 +8510,144 @@ export default function EnterpriseSuperAdminDashboard() {
               {/* TAB 2: SUBCATEGORIES */}
               {activeTab === 'subcategories' && (
                 <div className="space-y-6">
-                  {/* Category Filter & Subcategory Header */}
-                  <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-5 shadow-xl">
-                    <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-[#2C2C2C] pb-4">
+                  {/* Category Filter & Subcategory Header Card (Matching Category Style) */}
+                  <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 shadow-xl">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                       <div>
-                        <h2 className="text-base font-bold text-gray-100 flex items-center gap-2">
+                        <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
                           <Layers className="w-5 h-5 text-orange-400" />
-                          <span>Category-Based Subcategories Management</span>
+                          <span>Devotional Subcategories Management</span>
                         </h2>
-                        <p className="text-xs text-gray-400 mt-0.5">
-                          Organize and manage sanctum rituals, stotras, prayers, bhajans, darshan, and seva under their respective parent categories.
+                        <p className="text-xs text-gray-400 mt-1 max-w-2xl leading-relaxed">
+                          Authoritative devotional subcategories, chapters, stotras, prayers, and bhajans fetched dynamically from MySQL DB with server-side pagination, search, and status filters.
                         </p>
                       </div>
-                      <div className="flex items-center gap-3 w-full md:w-auto">
-                        <select
-                          value={selectedLang}
-                          onChange={(e) => {
-                            setSelectedLang(e.target.value);
-                            loadSubcategories(1, searchQuery, e.target.value, selectedParentCategoryFilter);
-                            loadParentLookup(e.target.value);
-                          }}
-                          className="bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-amber-400 focus:outline-none focus:border-[#FFB300]"
-                        >
-                          <option value="en">English (English)</option>
-                          <option value="te">Telugu (తెలుగు)</option>
-                          <option value="kn">Kannada (ಕನ್ನಡ)</option>
-                          <option value="ta">Tamil (தமிழ்)</option>
-                          <option value="hi">Hindi (हिन्दी)</option>
-                        </select>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        {/* Language Selector */}
+                        <div className="flex items-center gap-1.5 bg-[#141414] border border-[#2C2C2C] rounded-lg px-2.5 py-1.5">
+                          <Globe className="w-3.5 h-3.5 text-amber-400" />
+                          <select
+                            value={selectedLang}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSelectedLang(val);
+                              loadSubcategories(1, subSearch, val, selectedParentCategoryFilter, subLimit, subcategoryStatusFilter);
+                              loadParentLookup(val);
+                            }}
+                            className="bg-transparent text-xs text-amber-400 font-semibold focus:outline-none cursor-pointer"
+                          >
+                            <option value="en" className="bg-[#1E1E1E] text-gray-200">English (EN)</option>
+                            <option value="te" className="bg-[#1E1E1E] text-gray-200">Telugu (తెలుగు)</option>
+                            <option value="kn" className="bg-[#1E1E1E] text-gray-200">Kannada (ಕನ್ನಡ)</option>
+                            <option value="ta" className="bg-[#1E1E1E] text-gray-200">Tamil (தமிழ்)</option>
+                            <option value="hi" className="bg-[#1E1E1E] text-gray-200">Hindi (हिन्दी)</option>
+                          </select>
+                        </div>
+
+                        {/* Add Subcategory Button */}
                         <button
                           onClick={() => handleOpenCreateSubcategory(selectedParentCategoryFilter !== 'all' ? selectedParentCategoryFilter : undefined)}
-                          className="flex items-center justify-center gap-2 bg-[#D84315] hover:bg-[#BF360C] text-white px-4 py-1.5 rounded-lg text-xs font-bold transition shadow-md shadow-orange-950 flex-shrink-0"
+                          className="px-3.5 py-1.5 bg-[#FFB300] hover:bg-[#FFA000] text-black rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-amber-500/20"
                         >
-                          <Plus className="w-4 h-4" />
+                          <Plus className="w-3.5 h-3.5" />
                           <span>Add Subcategory</span>
                         </button>
                       </div>
                     </div>
 
+                    {/* Server-Side Search Bar & Status Filters (Matching Category Style) */}
+                    <div className="mt-5 pt-4 border-t border-[#2C2C2C] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+                      <div className="relative flex-1 max-w-md">
+                        <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
+                        <input
+                          type="text"
+                          placeholder="Search subcategories server-side by title or slug..."
+                          value={subSearch}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSubSearch(val);
+                            loadSubcategories(1, val, selectedLang, selectedParentCategoryFilter, subLimit, subcategoryStatusFilter);
+                          }}
+                          className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg pl-9 pr-8 py-2 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
+                        />
+                        {subSearch && (
+                          <button
+                            onClick={() => {
+                              setSubSearch('');
+                              loadSubcategories(1, '', selectedLang, selectedParentCategoryFilter, subLimit, subcategoryStatusFilter);
+                            }}
+                            className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-200 text-xs"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Server-Side Status Filter Buttons */}
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-gray-400 font-medium">Status:</span>
+                        <div className="flex items-center bg-[#141414] border border-[#2C2C2C] rounded-lg p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubcategoryStatusFilter('all');
+                              loadSubcategories(1, subSearch, selectedLang, selectedParentCategoryFilter, subLimit, 'all');
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${subcategoryStatusFilter === 'all'
+                              ? 'bg-[#FFB300] text-black shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubcategoryStatusFilter('active');
+                              loadSubcategories(1, subSearch, selectedLang, selectedParentCategoryFilter, subLimit, 'active');
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${subcategoryStatusFilter === 'active'
+                              ? 'bg-emerald-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            Active
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubcategoryStatusFilter('coming_soon');
+                              loadSubcategories(1, subSearch, selectedLang, selectedParentCategoryFilter, subLimit, 'coming_soon');
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${subcategoryStatusFilter === 'coming_soon'
+                              ? 'bg-amber-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            Coming Soon
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubcategoryStatusFilter('inactive');
+                              loadSubcategories(1, subSearch, selectedLang, selectedParentCategoryFilter, subLimit, 'inactive');
+                            }}
+                            className={`px-3 py-1 rounded text-xs font-semibold transition ${subcategoryStatusFilter === 'inactive'
+                              ? 'bg-rose-600 text-white shadow'
+                              : 'text-gray-400 hover:text-gray-200'
+                              }`}
+                          >
+                            Inactive
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Filter Pills with Bulletproof Category Matching */}
-                    <div className="pt-4">
+                    <div className="pt-4 border-t border-[#2C2C2C] mt-4">
                       <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block mb-2.5">
-                        Filter by Parent Category ({parentLookupList.length > 0 ? parentLookupList.length : 9} Categories):
+                        Filter by Parent Category (9 Categories):
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         {/* All Categories Button */}
@@ -7346,7 +8655,7 @@ export default function EnterpriseSuperAdminDashboard() {
                           type="button"
                           onClick={() => {
                             setSelectedParentCategoryFilter('all');
-                            loadSubcategories(1, searchQuery, selectedLang, 'all');
+                            loadSubcategories(1, subSearch, selectedLang, 'all', subLimit, subcategoryStatusFilter);
                           }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${selectedParentCategoryFilter === 'all'
                             ? 'bg-[#FFB300] text-black shadow-lg shadow-amber-500/20 font-bold'
@@ -7355,7 +8664,9 @@ export default function EnterpriseSuperAdminDashboard() {
                         >
                           <span>All Categories</span>
                           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${selectedParentCategoryFilter === 'all' ? 'bg-black/30 text-black' : 'bg-neutral-800 text-gray-400'}`}>
-                            {selectedParentCategoryFilter === 'all' ? subTotalCount || subcategories.length : (parentLookupList.reduce((acc, p) => acc + (p.subcategoriesCount || 0), 0) || subcategories.length)}
+                            {selectedParentCategoryFilter === 'all'
+                              ? subTotalCount || subcategories.length
+                              : (Object.values(parentCategoryCounts).reduce((acc, c) => acc + c, 0) || subTotalCount || subcategories.length)}
                           </span>
                         </button>
 
@@ -7388,7 +8699,14 @@ export default function EnterpriseSuperAdminDashboard() {
                           }
 
                           const targetId = matchedParent ? String(matchedParent.id) : (cat.exactId ? String(cat.exactId) : cat.key);
-                          const count = matchedParent?.subcategoriesCount ?? 0;
+                          const count = (matchedParent && matchedParent.subcategoriesCount !== undefined && matchedParent.subcategoriesCount > 0)
+                            ? matchedParent.subcategoriesCount
+                            : (parentCategoryCounts[cat.key] ??
+                              (cat.key === 'songs' ? parentCategoryCounts['bhajans'] : undefined) ??
+                              (cat.key === 'bhajans' ? parentCategoryCounts['songs'] : undefined) ??
+                              (cat.key === 'live-streams' ? parentCategoryCounts['darshan'] : undefined) ??
+                              (cat.key === 'donations' ? parentCategoryCounts['annadanam'] : undefined) ??
+                              0);
                           const isSelected = selectedParentCategoryFilter === targetId || selectedParentCategoryFilter === cat.key || (matchedParent && (selectedParentCategoryFilter === matchedParent.slug || String(selectedParentCategoryFilter) === String(matchedParent.id)));
 
                           return (
@@ -7397,7 +8715,7 @@ export default function EnterpriseSuperAdminDashboard() {
                               type="button"
                               onClick={() => {
                                 setSelectedParentCategoryFilter(targetId);
-                                loadSubcategories(1, searchQuery, selectedLang, targetId);
+                                loadSubcategories(1, subSearch, selectedLang, targetId, subLimit, subcategoryStatusFilter);
                               }}
                               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${isSelected
                                 ? 'bg-[#FFB300] text-black shadow-lg shadow-amber-500/20 font-bold'
@@ -7416,7 +8734,7 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
                   </div>
 
-                  {/* Subcategories Table Container */}
+                  {/* Subcategories Table Container (Matching Category Style) */}
                   <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden shadow-2xl">
                     <div className="p-4 border-b border-[#2C2C2C] flex items-center justify-between bg-[#181818]">
                       <span className="text-xs font-bold text-gray-200 uppercase tracking-wider flex items-center gap-2">
@@ -7432,7 +8750,7 @@ export default function EnterpriseSuperAdminDashboard() {
                         </span>
                       </span>
                       <button
-                        onClick={() => loadSubcategories(subPage, searchQuery, selectedLang, resolveParentId(selectedParentCategoryFilter))}
+                        onClick={() => loadSubcategories(subPage, subSearch, selectedLang, resolveParentId(selectedParentCategoryFilter), subLimit, subcategoryStatusFilter)}
                         className="text-xs text-gray-400 hover:text-amber-400 flex items-center gap-1 transition"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
@@ -7468,103 +8786,115 @@ export default function EnterpriseSuperAdminDashboard() {
                     )}
 
                     <div className="overflow-x-auto min-h-[300px]">
-                      {(() => {
-                        const displayed = subcategories.filter(sub => {
-                          if (!searchQuery || searchQuery.trim() === '') return true;
-                          const q = searchQuery.toLowerCase().trim();
-                          const title = (sub.title || '').toLowerCase();
-                          const slug = (sub.slug || '').toLowerCase();
-                          const desc = (sub.description || '').toLowerCase();
-                          return title.includes(q) || slug.includes(q) || desc.includes(q);
-                        });
+                      {subcategories.length === 0 ? (
+                        <div className="p-12 text-center text-xs text-gray-400">
+                          <Layers className="w-8 h-8 mx-auto mb-2 text-gray-600 opacity-60" />
+                          <p className="font-semibold text-gray-300">
+                            No subcategories found {subSearch ? `matching "${subSearch}"` : ''} {selectedParentCategoryFilter !== 'all' ? `under "${selectedParentCategoryFilter}"` : ''}.
+                          </p>
+                          <button
+                            onClick={() => handleOpenCreateSubcategory(selectedParentCategoryFilter !== 'all' ? selectedParentCategoryFilter : undefined)}
+                            className="mt-3 px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-amber-400 border border-neutral-700 rounded text-xs font-semibold transition"
+                          >
+                            + Add Subcategory
+                          </button>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-[#151515] border-b border-[#2C2C2C] text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                              <th className="py-3 px-4 w-12 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={subcategories.length > 0 && subcategories.every((s: any) => selectedSubcategoryIds.includes(String(s.id)))}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedSubcategoryIds(Array.from(new Set([...selectedSubcategoryIds, ...subcategories.map((s: any) => String(s.id))])));
+                                    } else {
+                                      const pageIds = new Set(subcategories.map((s: any) => String(s.id)));
+                                      setSelectedSubcategoryIds(selectedSubcategoryIds.filter(id => !pageIds.has(id)));
+                                    }
+                                  }}
+                                  className="rounded bg-[#121212] border-[#3A3A3A] text-amber-500 focus:ring-amber-500 cursor-pointer"
+                                />
+                              </th>
+                              <th className="py-3 px-4 w-14 text-center">#</th>
+                              <th className="py-3 px-4 w-20 text-center">Artwork</th>
+                              <th className="py-3 px-4 min-w-[240px]">Devotional Subcategory</th>
+                              <th className="py-3 px-4 w-40">Parent Category</th>
+                              <th className="py-3 px-4 w-28 text-center">Types</th>
+                              <th className="py-3 px-4 w-28 text-center">Status</th>
+                              <th className="py-3 px-4 min-w-[200px] text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#282828]">
+                            {subcategories.map((sub: any, index: number) => {
+                              const pSlug = sub.parentSlug || sub.parentKey || 'pooja';
+                              const rawImg = sub.imageUrl || sub.image || '';
+                              const cleanImg = rawImg && !rawImg.includes('.webp') ? rawImg : '';
+                              const countNum = (typeof sub.typesCount === 'number' && sub.typesCount > 0)
+                                ? sub.typesCount
+                                : (subcategoriesTypeCounts[String(sub.id)] ?? subcategoriesTypeCounts[sub.slug] ?? (typeof sub.typesCount === 'number' ? sub.typesCount : 0));
 
-                        if (displayed.length === 0) {
-                          return (
-                            <div className="p-12 text-center text-xs text-gray-400">
-                              <Layers className="w-8 h-8 mx-auto mb-2 text-gray-600 opacity-60" />
-                              <p className="font-semibold text-gray-300">
-                                No subcategories found {selectedParentCategoryFilter !== 'all' ? `under "${selectedParentCategoryFilter}"` : ''}.
-                              </p>
-                              <button
-                                onClick={() => handleOpenCreateSubcategory(selectedParentCategoryFilter !== 'all' ? selectedParentCategoryFilter : undefined)}
-                                className="mt-3 px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-amber-400 border border-neutral-700 rounded text-xs font-semibold transition"
-                              >
-                                + Add Subcategory under this Category
-                              </button>
-                            </div>
-                          );
-                        }
+                              return (
+                                <tr
+                                  key={sub.id}
+                                  onClick={() => handleOpenViewSubcategory(sub.id)}
+                                  className="hover:bg-neutral-800/40 transition-colors group cursor-pointer"
+                                >
+                                  {/* Checkbox */}
+                                  <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedSubcategoryIds.includes(String(sub.id))}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedSubcategoryIds(prev => [...prev, String(sub.id)]);
+                                        } else {
+                                          setSelectedSubcategoryIds(prev => prev.filter(id => id !== String(sub.id)));
+                                        }
+                                      }}
+                                      className="rounded bg-[#121212] border-[#3A3A3A] text-amber-500 focus:ring-amber-500 cursor-pointer"
+                                    />
+                                  </td>
 
-                        return (
-                          <table className="w-full text-left text-xs text-gray-300">
-                            <thead className="bg-[#151515] uppercase text-[11px] text-gray-400 border-b border-[#2C2C2C]">
-                              <tr>
-                                <th className="px-4 py-3 w-10 text-center">
-                                  <input
-                                    type="checkbox"
-                                    checked={displayed.length > 0 && displayed.every((s: any) => selectedSubcategoryIds.includes(String(s.id)))}
-                                    onChange={(e) => {
-                                      if (e.target.checked) {
-                                        setSelectedSubcategoryIds(Array.from(new Set([...selectedSubcategoryIds, ...displayed.map((s: any) => String(s.id))])));
-                                      } else {
-                                        const pageIds = new Set(displayed.map((s: any) => String(s.id)));
-                                        setSelectedSubcategoryIds(selectedSubcategoryIds.filter(id => !pageIds.has(id)));
-                                      }
-                                    }}
-                                    className="rounded bg-[#121212] border-[#3A3A3A] text-amber-500 focus:ring-amber-500 cursor-pointer"
-                                  />
-                                </th>
-                                <th className="px-4 py-3">Image</th>
-                                <th className="px-5 py-3">Subcategory Title &amp; Slug</th>
-                                <th className="px-5 py-3">Parent Category</th>
-                                <th className="px-5 py-3">Type / Format</th>
-                                <th className="px-5 py-3">Order</th>
-                                <th className="px-5 py-3 text-right">Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#2C2C2C]">
-                              {displayed.map((sub: any) => {
-                                const pSlug = sub.parentSlug || sub.parentKey || 'pooja';
-                                const rawImg = sub.imageUrl || sub.image || '';
-                                const cleanImg = rawImg && !rawImg.includes('.webp') ? rawImg : '';
-                                return (
-                                  <tr key={sub.id} className="hover:bg-neutral-800/40 transition">
-                                    <td className="px-4 py-3 text-center">
-                                      <input
-                                        type="checkbox"
-                                        checked={selectedSubcategoryIds.includes(String(sub.id))}
-                                        onChange={(e) => {
-                                          if (e.target.checked) {
-                                            setSelectedSubcategoryIds(prev => [...prev, String(sub.id)]);
-                                          } else {
-                                            setSelectedSubcategoryIds(prev => prev.filter(id => id !== String(sub.id)));
-                                          }
-                                        }}
-                                        className="rounded bg-[#121212] border-[#3A3A3A] text-amber-500 focus:ring-amber-500 cursor-pointer"
-                                      />
-                                    </td>
-                                    <td className="px-4 py-3 whitespace-nowrap">
-                                      <div className="relative group/subthumb w-10 h-10 rounded-lg bg-[#141414] border border-[#2C2C2C] overflow-hidden flex items-center justify-center flex-shrink-0">
-                                        {cleanImg ? (
+                                  {/* # Order */}
+                                  <td className="py-3 px-4 text-center">
+                                    <span className="text-[11px] px-2 py-0.5 rounded bg-neutral-800/80 border border-neutral-700/60 text-amber-400 font-mono font-bold">
+                                      #{sub.displayOrder ?? index + 1}
+                                    </span>
+                                  </td>
+
+                                  {/* Artwork */}
+                                  <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center justify-center">
+                                      {cleanImg ? (
+                                        <div className="relative group/art w-9 h-9 rounded-lg bg-neutral-900 border border-neutral-800 overflow-hidden flex items-center justify-center flex-shrink-0">
                                           <img
                                             src={cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`}
                                             alt={sub.title}
-                                            className="w-full h-full object-cover"
-                                            onError={(e: any) => {
-                                              e.currentTarget.style.display = 'none';
-                                              if (e.currentTarget.parentElement) {
-                                                e.currentTarget.parentElement.innerHTML = '<span class="text-xs">🪔</span>';
-                                              }
-                                            }}
+                                            className="w-full h-full object-cover opacity-90 group-hover/art:opacity-100 transition"
+                                            onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                           />
-                                        ) : (
-                                          <span className="text-xs">🪔</span>
-                                        )}
+                                          <label
+                                            className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center cursor-pointer transition rounded-lg"
+                                            title="Upload / Change Image"
+                                          >
+                                            <Upload className="w-3.5 h-3.5 text-amber-400" />
+                                            <input
+                                              type="file"
+                                              accept="image/png, image/jpeg, image/webp"
+                                              onChange={(e) => handleQuickSubcategoryImageUpload(sub.id, e)}
+                                              className="hidden"
+                                            />
+                                          </label>
+                                        </div>
+                                      ) : (
                                         <label
-                                          className="absolute inset-0 bg-black/75 opacity-0 group-hover/subthumb:opacity-100 flex items-center justify-center cursor-pointer transition rounded-lg"
-                                          title="Upload / Change Image"
+                                          className="w-9 h-9 rounded-lg bg-neutral-900 border border-dashed border-neutral-700 hover:border-amber-400 text-gray-500 hover:text-amber-400 flex items-center justify-center cursor-pointer transition flex-shrink-0"
+                                          title="Upload Image"
                                         >
-                                          <Upload className="w-3.5 h-3.5 text-amber-400" />
+                                          <Upload className="w-3.5 h-3.5" />
                                           <input
                                             type="file"
                                             accept="image/png, image/jpeg, image/webp"
@@ -7572,87 +8902,104 @@ export default function EnterpriseSuperAdminDashboard() {
                                             className="hidden"
                                           />
                                         </label>
-                                      </div>
-                                    </td>
-
-                                    <td className="px-5 py-3">
-                                      <p className="font-bold text-gray-100 flex items-center gap-1.5">
-                                        <span>{sub.title && sub.title !== sub.slug ? sub.title : sub.slug.replace(/-/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())}</span>
-                                      </p>
-                                      <p className="font-mono text-[11px] text-amber-400/90 mt-0.5">/{sub.slug}</p>
-                                      {sub.description && (
-                                        <p className="text-gray-400 text-[11px] truncate max-w-xs mt-0.5" title={sub.description}>
-                                          {sub.description}
-                                        </p>
                                       )}
-                                    </td>
+                                    </div>
+                                  </td>
 
-                                    <td className="px-5 py-3 whitespace-nowrap">
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-orange-950/50 text-orange-300 border border-orange-800/40">
-                                        <span>📁</span>
-                                        <span>{sub.parentTitle || pSlug}</span>
-                                      </span>
-                                    </td>
-
-                                    <td className="px-5 py-3 whitespace-nowrap">
-                                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sub.isAudio
-                                        ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
-                                        : 'bg-sky-500/10 text-sky-400 border border-sky-500/30'
-                                        }`}>
-                                        {sub.isAudio ? '🎵 Audio Track' : '📜 Vidhanam / Stotra'}
-                                      </span>
-                                    </td>
-
-                                    <td className="px-5 py-3 whitespace-nowrap font-mono text-gray-400">
-                                      #{sub.displayOrder ?? sub.id}
-                                    </td>
-
-                                    <td className="px-5 py-3 text-right whitespace-nowrap">
-                                      <div className="flex items-center justify-end gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setSelectedSubcategoryForTypes(String(sub.id));
-                                            setActiveTab('content');
-                                            setPageMode('LIST');
-                                            loadDevotionalContent(1, '', String(sub.id));
-                                          }}
-                                          className="p-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded text-amber-300 transition flex items-center gap-1"
-                                          title="Manage Types & Verses under this Subcategory"
-                                        >
-                                          <BookOpen className="w-3.5 h-3.5" />
-                                          <span className="text-[11px] font-semibold">Types</span>
-                                        </button>
-                                        <button
-                                          onClick={() => handleOpenViewSubcategory(sub.id)}
-                                          className="p-1.5 bg-[#252525] hover:bg-[#303030] border border-[#3A3A3A] rounded text-sky-400 transition"
-                                          title="View Subcategory Details"
-                                        >
-                                          <Eye className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          onClick={() => handleOpenEditSubcategory(sub)}
-                                          className="p-1.5 bg-[#252525] hover:bg-[#303030] border border-[#3A3A3A] rounded text-amber-400 transition"
-                                          title="Edit Subcategory"
-                                        >
-                                          <Edit3 className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          onClick={() => handleDeleteSubcategory(sub.id, sub.title)}
-                                          className="p-1.5 bg-red-950/40 hover:bg-red-900/60 border border-red-800/40 rounded text-red-400 transition"
-                                          title="Delete Subcategory"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                  {/* Subcategory Title */}
+                                  <td className="py-3 px-4">
+                                    <div className="flex flex-col">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-bold text-gray-100 group-hover:text-[#FFB300] transition text-sm">
+                                          {sub.title && sub.title !== sub.slug ? sub.title : sub.slug.replace(/-/g, ' ').replace(/\w/g, (l: string) => l.toUpperCase())}
+                                        </span>
+                                        {sub.deityId && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-950/60 text-emerald-300 border border-emerald-800/40">
+                                            <span>🕉️</span>
+                                            <span className="capitalize">{sub.deityId.replace(/-/g, ' ')}</span>
+                                          </span>
+                                        )}
                                       </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        );
-                      })()}
+                                      <div className="flex items-center gap-2 mt-0.5">
+                                        <span className="text-[11px] font-mono text-amber-400/80">/{sub.slug}</span>
+                                        {sub.description && (
+                                          <span className="text-[11px] text-gray-400 line-clamp-1 max-w-sm" title={stripHtml(sub.description)}>· {stripHtml(sub.description)}</span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+
+                                  {/* Parent Category */}
+                                  <td className="py-3 px-4 whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#141414] border border-[#2C2C2C] text-orange-300 text-[11px] font-semibold">
+                                      <span>📁</span>
+                                      <span>{sub.parentTitle || pSlug}</span>
+                                    </span>
+                                  </td>
+
+                                  {/* Types Count & Link (Replacing Type / Format) */}
+                                  <td className="py-3 px-4 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedSubcategoryForTypes(String(sub.id));
+                                        setActiveTab('content');
+                                        setPageMode('LIST');
+                                        loadDevotionalContent(1, '', String(sub.id));
+                                      }}
+                                      title={`View ${countNum} worship types under this subcategory`}
+                                      className={`inline-flex items-center justify-center min-w-[2.2rem] px-2.5 py-0.5 rounded-full font-bold font-mono text-xs transition shadow-sm hover:scale-105 ${countNum > 0
+                                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50 shadow-[0_0_10px_rgba(255,179,0,0.2)]'
+                                        : 'bg-neutral-800/60 text-gray-400 border border-neutral-700/60 hover:border-neutral-600'
+                                        }`}
+                                    >
+                                      <span>{countNum}</span>
+                                    </button>
+                                  </td>
+
+                                  {/* Status */}
+                                  <td className="py-3 px-4 text-center whitespace-nowrap">
+                                    {renderStatusBadge(sub.status, sub.isActive)}
+                                  </td>
+
+                                  {/* Actions */}
+                                  <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenViewSubcategory(sub.id)}
+                                        title="View Subcategory Details"
+                                        className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-white rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
+                                      >
+                                        <Eye className="w-3 h-3 text-sky-400" />
+                                        <span>View</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditSubcategory(sub)}
+                                        title="Edit Subcategory Details"
+                                        className="px-2 py-1 bg-[#141414] hover:bg-[#252525] text-gray-300 hover:text-amber-400 rounded border border-[#2C2C2C] flex items-center gap-1 text-[11px] font-semibold transition"
+                                      >
+                                        <Edit3 className="w-3 h-3 text-amber-400" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteSubcategory(sub.id, sub.title)}
+                                        title="Delete Subcategory"
+                                        className="px-2 py-1 bg-[#141414] hover:bg-rose-950/40 text-gray-300 hover:text-red-400 rounded border border-[#2C2C2C] hover:border-red-900/40 flex items-center gap-1 text-[11px] font-semibold transition"
+                                      >
+                                        <Trash2 className="w-3 h-3 text-red-400" />
+                                        <span>Delete</span>
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
 
                     {/* Subcategories Pagination Bar */}
@@ -7669,7 +9016,7 @@ export default function EnterpriseSuperAdminDashboard() {
                             onChange={(e) => {
                               const newLim = Number(e.target.value);
                               setSubLimit(newLim);
-                              loadSubcategories(1, searchQuery, selectedLang, selectedParentCategoryFilter, newLim);
+                              loadSubcategories(1, subSearch, selectedLang, selectedParentCategoryFilter, newLim, subcategoryStatusFilter);
                             }}
                             className="bg-[#121212] border border-[#2C2C2C] rounded px-2 py-1 text-xs text-gray-200"
                           >
@@ -7684,7 +9031,7 @@ export default function EnterpriseSuperAdminDashboard() {
                       <div className="flex items-center gap-2">
                         <button
                           disabled={subPage <= 1}
-                          onClick={() => loadSubcategories(subPage - 1, searchQuery, selectedLang, selectedParentCategoryFilter, subLimit)}
+                          onClick={() => loadSubcategories(subPage - 1, subSearch, selectedLang, selectedParentCategoryFilter, subLimit, subcategoryStatusFilter)}
                           className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
                         >
                           <ChevronLeft className="w-4 h-4" />
@@ -7693,7 +9040,7 @@ export default function EnterpriseSuperAdminDashboard() {
                         <span className="text-xs font-semibold px-2 text-amber-400">{subPage} / {subTotalPages}</span>
                         <button
                           disabled={subPage >= subTotalPages}
-                          onClick={() => loadSubcategories(subPage + 1, searchQuery, selectedLang, selectedParentCategoryFilter, subLimit)}
+                          onClick={() => loadSubcategories(subPage + 1, subSearch, selectedLang, selectedParentCategoryFilter, subLimit, subcategoryStatusFilter)}
                           className="px-3 py-1.5 bg-[#1E1E1E] border border-[#2C2C2C] rounded-lg disabled:opacity-40 hover:bg-neutral-800 text-xs text-gray-300 transition flex items-center gap-1"
                         >
                           <span>Next</span>
@@ -7704,6 +9051,7 @@ export default function EnterpriseSuperAdminDashboard() {
                   </div>
                 </div>
               )}
+
 
               {/* TAB 3: SUBCATEGORY TYPES & SACRED VERSES */}
               {activeTab === 'content' && (
@@ -7728,6 +9076,24 @@ export default function EnterpriseSuperAdminDashboard() {
 
                     <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
                       <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-gray-400">Status:</span>
+                        <select
+                          value={typeStatusFilter}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTypeStatusFilter(val);
+                            loadDevotionalContent(1, searchQuery, selectedSubcategoryForTypes, typeLimit, val);
+                          }}
+                          className="bg-[#141414] border border-[#2C2C2C] rounded-lg px-2.5 py-2 text-xs text-amber-400 focus:outline-none focus:border-[#FFB300]"
+                        >
+                          <option value="all">All Statuses</option>
+                          <option value="active">Active (Published)</option>
+                          <option value="coming_soon">Coming Soon</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
                         <span className="text-xs text-gray-400">Subcategory:</span>
                         <select
                           value={selectedSubcategoryForTypes}
@@ -7738,11 +9104,14 @@ export default function EnterpriseSuperAdminDashboard() {
                           className="bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-amber-400 focus:outline-none focus:border-[#FFB300] max-w-xs truncate"
                         >
                           <option value="all">All Subcategories ({stats?.activeSubcategories ?? (allSubcategoriesList.length || subTotalCount || 134)})</option>
-                          {(allSubcategoriesList.length > 0 ? allSubcategoriesList : subcategories).map(s => (
-                            <option key={s.id} value={s.id}>
-                              {s.parentTitle ? `${s.parentTitle} ➔ ` : ''}{s.title} (/{s.slug})
-                            </option>
-                          ))}
+                          {(allSubcategoriesList.length > 0 ? allSubcategoriesList : subcategories).map(s => {
+                            const sCount = subcategoriesTypeCounts[String(s.id)] ?? s.typesCount ?? 0;
+                            return (
+                              <option key={s.id} value={s.id}>
+                                {s.parentTitle ? `${s.parentTitle} ➔ ` : ''}{s.title} ({sCount} {sCount === 1 ? 'type' : 'types'})
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
 
@@ -7853,9 +9222,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                 </span>
                               </td>
                               <td className="px-6 py-4 whitespace-nowrap">
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${item.isPublished !== false ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/50' : 'bg-amber-950/70 text-amber-300 border border-amber-800/50'}`}>
-                                  {item.isPublished !== false ? 'Published' : 'Draft'}
-                                </span>
+                                {renderStatusBadge((item as any).status, item.isPublished)}
                               </td>
                               <td className="px-6 py-4 font-mono text-amber-300 max-w-xs truncate">{item.sacredText || '—'}</td>
                               <td className="px-6 py-4 text-gray-400 max-w-xs truncate">{item.meaning || '—'}</td>
@@ -8741,162 +10108,124 @@ export default function EnterpriseSuperAdminDashboard() {
             </div>
           )}
 
-          {/* TAB 8: USER MANAGEMENT & DELETION REQUESTS */}
-          {activeTab === 'users' && (
-            <div className="space-y-4">
-              {/* Sub-tab Navigation */}
-              <div className="flex items-center gap-3 bg-[#1E1E1E] p-3 rounded-xl border border-[#2C2C2C]">
-                <button
-                  onClick={() => { setUserSubTab('all'); setSelectedUserSubtitle('devotees'); }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${userSubTab === 'all' && selectedUserSubtitle === 'devotees'
-                    ? 'bg-[#FFB300] text-black shadow-lg shadow-amber-950/20'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-[#252525]'
-                    }`}
-                >
-                  <Users className="w-4 h-4" />
-                  <span>Devotees ({users.filter(u => !u.isDeleted).length})</span>
-                </button>
-                <button
-                  onClick={() => { setUserSubTab('all'); setSelectedUserSubtitle('dharma_karthas'); loadDharmaKarthas(); }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas'
-                    ? 'bg-amber-600 text-white shadow-lg shadow-amber-950/20'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-[#252525]'
-                    }`}
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Dharma Karthas ({dharmaKarthas.length})</span>
-                </button>
-                <button
-                  onClick={() => setUserSubTab('requests')}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all relative ${userSubTab === 'requests'
-                    ? 'bg-rose-600 text-white shadow-lg shadow-rose-950/20'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-[#252525]'
-                    }`}
-                >
-                  <AlertTriangle className="w-4 h-4 text-amber-300" />
-                  <span>Deletion Requests ({deletionRequests.length})</span>
-                  {deletionRequests.length > 0 && (
-                    <span className="ml-1 px-1.5 py-0.2 text-[10px] bg-red-500 text-white font-bold rounded-full animate-pulse">
-                      {deletionRequests.length}
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              {/* View 1: Pending Deletion Requests */}
-              {userSubTab === 'requests' && (
-                <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
-                  <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="w-5 h-5 text-amber-400" />
-                        <h2 className="text-base font-bold text-gray-100">Devotee Account Deletion Requests</h2>
-                      </div>
-                      <p className="text-xs text-gray-400 mt-1">
-                        Devotees who verified their mobile OTP and submitted an account deletion request. Choose to soft-delete (deactivate) or permanently purge.
-                      </p>
+        {/* TAB 8: USER MANAGEMENT & DELETION REQUESTS */}
+        {activeTab === 'users' && (
+          <div className="space-y-4">
+            {/* View 1: Pending Deletion Requests */}
+            {userSubTab === 'requests' && (
+              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
+                <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-5 h-5 text-amber-400" />
+                      <h2 className="text-base font-bold text-gray-100">Devotee Account Deletion Requests</h2>
                     </div>
-                    <button
-                      onClick={() => { loadDeletionRequests(); loadUsers(); }}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-[#252525] hover:bg-[#2F2F2F] text-xs font-semibold rounded-lg text-gray-300 border border-[#3C3C3C] transition"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Refresh</span>
-                    </button>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Devotees who verified their mobile OTP and submitted an account deletion request. Choose to soft-delete (deactivate) or permanently purge.
+                    </p>
                   </div>
-
-                  <div className="overflow-x-auto">
-                    {deletionRequests.length === 0 ? (
-                      <div className="p-12 text-center text-xs text-gray-400 space-y-2">
-                        <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-2">
-                          <CheckCircle2 className="w-6 h-6" />
-                        </div>
-                        <p className="font-semibold text-gray-200">No Pending Account Deletion Requests</p>
-                        <p className="text-gray-500">All registered devotee accounts are in good standing.</p>
-                      </div>
-                    ) : (
-                      <table className="w-full text-left text-xs text-gray-300">
-                        <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
-                          <tr>
-                            <th className="px-6 py-3">User ID</th>
-                            <th className="px-6 py-3">Devotee / Identifier</th>
-                            <th className="px-6 py-3">Request Date</th>
-                            <th className="px-6 py-3">Deletion Reason</th>
-                            <th className="px-6 py-3">Status</th>
-                            <th className="px-6 py-3 text-right">Admin Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#2C2C2C]">
-                          {deletionRequests.map(u => (
-                            <tr key={u.id} className="hover:bg-neutral-800/40">
-                              <td className="px-6 py-4 font-mono text-gray-500">#{u.id}</td>
-                              <td className="px-6 py-4">
-                                <p className="font-semibold text-gray-100">{u.fullName || 'Devotee'}</p>
-                                <p className="text-[11px] font-mono text-gray-400">{u.phoneNumber || u.deviceUuid || 'No phone'}</p>
-                              </td>
-                              <td className="px-6 py-4 text-gray-300">
-                                {u.deletionRequestedAt ? new Date(u.deletionRequestedAt).toLocaleString() : 'Recent'}
-                              </td>
-                              <td className="px-6 py-4 max-w-xs">
-                                <span className="bg-[#2A2421] text-amber-300 border border-amber-900/40 px-2.5 py-1 rounded text-[11px] block truncate" title={u.deletionReason || 'No reason provided'}>
-                                  {u.deletionReason || 'No reason provided by devotee'}
-                                </span>
-                              </td>
-                              <td className="px-6 py-4">
-                                {u.isDeleted ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                                    SOFT DELETED
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 animate-pulse">
-                                    PENDING ACTION
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-6 py-4 text-right">
-                                <div className="flex items-center justify-end gap-2">
-                                  {!u.isDeleted && (
-                                    <button
-                                      onClick={() => handleSoftDeleteUser(u.id, u.fullName || u.phoneNumber)}
-                                      disabled={actionLoadingId === u.id}
-                                      className="px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 border border-amber-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                                      title="Deactivate account & move to Soft-Deleted archive"
-                                    >
-                                      <Archive className="w-3.5 h-3.5" />
-                                      <span>Soft Delete</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    onClick={() => handlePermanentDeleteUser(u.id, u.fullName || u.phoneNumber)}
-                                    disabled={actionLoadingId === u.id}
-                                    className="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                                    title="Permanently erase from MySQL database"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Permanent Delete</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handleDismissDeletionRequest(u.id, u.fullName || u.phoneNumber)}
-                                    disabled={actionLoadingId === u.id}
-                                    className="px-3 py-1.5 bg-neutral-700/40 hover:bg-neutral-700/60 text-gray-300 border border-neutral-600/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                                    title="Dismiss deletion request and keep account active"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    <span>Dismiss</span>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
+                  <button
+                    onClick={() => { loadDeletionRequests(); loadUsers(); }}
+                    className="flex items-center gap-2 px-3 py-1.5 bg-[#252525] hover:bg-[#2F2F2F] text-xs font-semibold rounded-lg text-gray-300 border border-[#3C3C3C] transition"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Refresh</span>
+                  </button>
                 </div>
-              )}
 
-              {/* View 2A: Dedicated Dynamic Dharma Karthas Records View */}
-              {userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas' && (
+                <div className="overflow-x-auto">
+                  {deletionRequests.length === 0 ? (
+                    <div className="p-12 text-center text-xs text-gray-400 space-y-2">
+                      <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-2">
+                        <CheckCircle2 className="w-6 h-6" />
+                      </div>
+                      <p className="font-semibold text-gray-200">No Pending Account Deletion Requests</p>
+                      <p className="text-gray-500">All registered devotee accounts are in good standing.</p>
+                    </div>
+                  ) : (
+                    <table className="w-full text-left text-xs text-gray-300">
+                      <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                        <tr>
+                          <th className="px-6 py-3">User ID</th>
+                          <th className="px-6 py-3">Devotee / Identifier</th>
+                          <th className="px-6 py-3">Request Date</th>
+                          <th className="px-6 py-3">Deletion Reason</th>
+                          <th className="px-6 py-3">Status</th>
+                          <th className="px-6 py-3 text-right">Admin Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#2C2C2C]">
+                        {deletionRequests.map(u => (
+                          <tr key={u.id} className="hover:bg-neutral-800/40">
+                            <td className="px-6 py-4 font-mono text-gray-500">#{u.id}</td>
+                            <td className="px-6 py-4">
+                              <p className="font-semibold text-gray-100">{u.fullName || 'Devotee'}</p>
+                              <p className="text-[11px] font-mono text-gray-400">{u.phoneNumber || u.deviceUuid || 'No phone'}</p>
+                            </td>
+                            <td className="px-6 py-4 text-gray-300">
+                              {u.deletionRequestedAt ? new Date(u.deletionRequestedAt).toLocaleString() : 'Recent'}
+                            </td>
+                            <td className="px-6 py-4 max-w-xs">
+                              <span className="bg-[#2A2421] text-amber-300 border border-amber-900/40 px-2.5 py-1 rounded text-[11px] block truncate" title={u.deletionReason || 'No reason provided'}>
+                                {u.deletionReason || 'No reason provided by devotee'}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4">
+                              {u.isDeleted ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                  SOFT DELETED
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 animate-pulse">
+                                  PENDING ACTION
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                {!u.isDeleted && (
+                                  <button
+                                    onClick={() => handleSoftDeleteUser(u.id, u.fullName || u.phoneNumber)}
+                                    disabled={actionLoadingId === u.id}
+                                    className="px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 border border-amber-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+                                    title="Deactivate account & move to Soft-Deleted archive"
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                    <span>Soft Delete</span>
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => handlePermanentDeleteUser(u.id, u.fullName || u.phoneNumber)}
+                                  disabled={actionLoadingId === u.id}
+                                  className="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+                                  title="Permanently erase from MySQL database"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Permanent Delete</span>
+                                </button>
+                                <button
+                                  onClick={() => handleDismissDeletionRequest(u.id, u.fullName || u.phoneNumber)}
+                                  disabled={actionLoadingId === u.id}
+                                  className="px-3 py-1.5 bg-neutral-700/40 hover:bg-neutral-700/60 text-gray-300 border border-neutral-600/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+                                  title="Dismiss deletion request and keep account active"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Dismiss</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* View 2A: Dedicated Dynamic Dharma Karthas Records View */}
+            {userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas' && !selectedDkRecord && !editingUser && (
+              <div className="space-y-6">
                 <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
                   <div className="p-5 border-b border-[#2C2C2C] flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
@@ -8912,7 +10241,7 @@ export default function EnterpriseSuperAdminDashboard() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="relative">
                         <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
@@ -8920,14 +10249,30 @@ export default function EnterpriseSuperAdminDashboard() {
                           placeholder="Search Dharma Karthas or temples..."
                           value={dkSearch}
                           onChange={(e) => {
-                            setDkSearch(e.target.value);
-                            loadDharmaKarthas(e.target.value);
+                            const val = e.target.value;
+                            setDkSearch(val);
+                            setDkPage(1);
+                            loadDharmaKarthas(val, 1, dkLimit, dkAccountStatusFilter);
                           }}
                           className="pl-8 pr-3 py-1.5 bg-[#121212] border border-[#3C3C3C] rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-64"
                         />
                       </div>
+                      <select
+                        value={dkAccountStatusFilter}
+                        onChange={(e) => {
+                          const next = e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE';
+                          setDkAccountStatusFilter(next);
+                          setDkPage(1);
+                          loadDharmaKarthas(dkSearch, 1, dkLimit, next);
+                        }}
+                        className="px-2.5 py-1.5 bg-[#121212] border border-[#3C3C3C] rounded-lg text-xs text-gray-200 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="ALL">All Status</option>
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                      </select>
                       <button
-                        onClick={() => loadDharmaKarthas(dkSearch)}
+                        onClick={() => loadDharmaKarthas(dkSearch, dkPage, dkLimit, dkAccountStatusFilter)}
                         disabled={dkLoading}
                         className="flex items-center gap-2 px-3 py-1.5 bg-[#252525] hover:bg-[#2F2F2F] text-xs font-semibold rounded-lg text-gray-300 border border-[#3C3C3C] transition disabled:opacity-50"
                         title="Refresh live Dharma Kartha records from database"
@@ -8952,268 +10297,914 @@ export default function EnterpriseSuperAdminDashboard() {
                       </div>
                     ) : (
                       <table className="w-full text-left text-xs text-gray-300">
-                        <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                        <thead className="bg-[#141414] uppercase text-[11px] text-gray-400 border-b border-[#2C2C2C]">
                           <tr>
-                            <th className="px-5 py-3">Trustee / Dharma Kartha</th>
-                            <th className="px-5 py-3">Governed Mandir(s)</th>
-                            <th className="px-5 py-3">Sacred Modules & Assets</th>
-                            <th className="px-5 py-3">Mandir Contact & Speciality</th>
-                            <th className="px-5 py-3 text-right">Actions</th>
+                            <th className="py-3 px-4 w-10">
+                              <input
+                                type="checkbox"
+                                checked={dharmaKarthas.length > 0 && dharmaKarthas.every((dk) => selectedUserIds.includes(dk.id))}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedUserIds(dharmaKarthas.map((dk) => dk.id));
+                                  } else {
+                                    setSelectedUserIds([]);
+                                  }
+                                }}
+                                className="w-4 h-4 rounded border-[#2C2C2C] accent-[#FFB300] cursor-pointer"
+                              />
+                            </th>
+                            <th className="py-3 px-4">Dharma Kartha</th>
+                            <th className="py-3 px-4">Contact</th>
+                            <th className="py-3 px-4">Location</th>
+                            <th className="py-3 px-4">Temple</th>
+                            <th className="py-3 px-4">Created At</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#2C2C2C]">
-                          {dharmaKarthas.map((dk) => (
-                            <tr key={dk.id} className="hover:bg-neutral-800/40 transition">
-                              {/* 1. Trustee Identity */}
-                              <td className="px-5 py-4 align-top">
-                                <div className="flex items-start gap-3">
-                                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-600/30 to-amber-900/30 border border-amber-600/40 text-amber-300 font-bold flex items-center justify-center shrink-0">
-                                    {dk.fullName ? dk.fullName.charAt(0).toUpperCase() : 'D'}
-                                  </div>
-                                  <div>
-                                    <p className="font-bold text-gray-100 flex items-center gap-1.5">
-                                      <span>{dk.fullName || 'Dharma Kartha'}</span>
-                                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                        {dk.membershipRole || 'OWNER'}
-                                      </span>
-                                    </p>
-                                    <p className="text-[11px] font-mono text-gray-400 mt-0.5">{dk.phoneNumber || 'No phone'}</p>
-                                    {dk.email && <p className="text-[11px] text-gray-500">{dk.email}</p>}
-                                    <p className="text-[10px] text-gray-400 mt-1">
-                                      📍 {dk.city}, {dk.state}
-                                    </p>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* 2. Governed Temples */}
-                              <td className="px-5 py-4 align-top">
-                                {(!dk.temples || dk.temples.length === 0) ? (
-                                  <span className="text-gray-500 italic text-[11px]">No Temple assigned yet</span>
-                                ) : (
-                                  <div className="space-y-2">
-                                    {dk.temples.map((t: any) => (
-                                      <div key={t.id} className="bg-[#141414] border border-[#2C2C2C] p-2.5 rounded-lg">
-                                        <div className="flex items-center justify-between gap-2">
-                                          <p className="font-bold text-amber-300 text-xs flex items-center gap-1">
-                                            <span>🛕</span>
-                                            <span>{t.name}</span>
-                                          </p>
-                                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                            {t.status || 'PUBLISHED'}
-                                          </span>
-                                        </div>
-                                        <p className="text-[11px] text-gray-400 mt-0.5">
-                                          Deity: <span className="text-gray-200 font-semibold">{t.primaryDeity}</span> • 📍 {t.city}, {t.state}
-                                        </p>
-                                        {t.alternateName && (
-                                          <p className="text-[10px] text-gray-500 italic">Local name: {t.alternateName}</p>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 3. Sacred Modules Summary Badges */}
-                              <td className="px-5 py-4 align-top">
-                                {(!dk.temples || dk.temples.length === 0) ? (
-                                  <span className="text-gray-500 italic text-[11px]">—</span>
-                                ) : (
-                                  <div className="space-y-2">
-                                    {dk.temples.map((t: any) => (
-                                      <div key={t.id} className="grid grid-cols-2 gap-1.5 text-[11px]">
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>📅</span>
-                                          <span><b>{t.events?.length || 0}</b> Events</span>
-                                        </span>
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>🪔</span>
-                                          <span><b>{t.festivals?.length || 0}</b> Festivals</span>
-                                        </span>
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>⏰</span>
-                                          <span><b>{t.timings?.length || 0}</b> Timings</span>
-                                        </span>
-                                        <span className="bg-[#242424] border border-[#333] px-2 py-1 rounded flex items-center gap-1 text-gray-300">
-                                          <span>🖼️</span>
-                                          <span><b>{t.gallery?.length || 0}</b> Media</span>
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 4. Mandir Contact & Speciality */}
-                              <td className="px-5 py-4 align-top max-w-xs">
-                                {(!dk.temples || dk.temples.length === 0) ? (
-                                  <span className="text-gray-500 italic text-[11px]">—</span>
-                                ) : (
-                                  <div className="space-y-1.5 text-[11px]">
-                                    {dk.temples[0].officePhone && (
-                                      <p className="text-gray-300 flex items-center gap-1">
-                                        <Phone className="w-3 h-3 text-emerald-400 shrink-0" />
-                                        <span>{dk.temples[0].officePhone}</span>
-                                      </p>
-                                    )}
-                                    {dk.temples[0].officialEmail && (
-                                      <p className="text-gray-400 flex items-center gap-1 truncate" title={dk.temples[0].officialEmail}>
-                                        <Mail className="w-3 h-3 text-sky-400 shrink-0" />
-                                        <span className="truncate">{dk.temples[0].officialEmail}</span>
-                                      </p>
-                                    )}
-                                    {dk.temples[0].speciality && (
-                                      <p className="text-gray-400 line-clamp-2 mt-1 italic text-[10px] leading-relaxed border-t border-[#2C2C2C] pt-1">
-                                        ✨ {dk.temples[0].speciality}
-                                      </p>
-                                    )}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 5. Actions */}
-                              <td className="px-5 py-4 align-top text-right">
-                                <div className="flex flex-col items-end gap-1.5">
-                                  <button
-                                    onClick={() => {
-                                      setSelectedDkRecord(dk);
-                                      setSelectedDkTempleIndex(0);
-                                      setActiveDkDetailTab('about');
+                          {dharmaKarthas.map((dk) => {
+                            const isSelected = selectedUserIds.includes(dk.id);
+                            return (
+                              <tr key={dk.id} className={`hover:bg-[#252525]/60 transition ${isSelected ? 'bg-[#FFB300]/5' : ''}`}>
+                                <td className="py-3 px-4">
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedUserIds((prev) => [...prev, dk.id]);
+                                      } else {
+                                        setSelectedUserIds((prev) => prev.filter((id) => id !== dk.id));
+                                      }
                                     }}
-                                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
-                                    title="View full sacred details (Events, Festivals, Contact, Timings, Gallery, Speciality, About)"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                    <span>View Record</span>
-                                  </button>
+                                    className="w-4 h-4 rounded border-[#2C2C2C] accent-[#FFB300] cursor-pointer"
+                                  />
+                                </td>
+                                {/* 1. Dharma Kartha */}
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-600/30 to-amber-900/30 border border-amber-600/40 text-amber-300 font-bold flex items-center justify-center shrink-0">
+                                      {dk.fullName ? dk.fullName.charAt(0).toUpperCase() : 'D'}
+                                    </div>
+                                    <div>
+                                      <div className="font-bold text-gray-100">
+                                        {dk.fullName || 'Dharma Kartha'}
+                                      </div>
+                                      <div className="text-[11px] font-mono text-gray-500">#{dk.id}</div>
+                                    </div>
+                                  </div>
+                                </td>
 
-                                  <button
-                                    onClick={() => handleSoftDeleteUser(dk.id, dk.fullName || dk.phoneNumber)}
-                                    disabled={actionLoadingId === dk.id}
-                                    className="px-2.5 py-1 bg-[#252525] hover:bg-neutral-800 text-gray-400 hover:text-amber-400 border border-[#333] rounded text-[11px] font-semibold flex items-center gap-1 transition"
-                                    title="Deactivate trustee account"
-                                  >
-                                    <Archive className="w-3 h-3" />
-                                    <span>Deactivate</span>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                {/* 2. Contact */}
+                                <td className="py-3 px-4">
+                                  <div className="text-gray-200 font-medium">{dk.phoneNumber || '—'}</div>
+                                  <div className="text-[11px] text-gray-400">{dk.email || '—'}</div>
+                                </td>
+
+                                {/* 3. Location */}
+                                <td className="py-3 px-4">
+                                  <div className="text-gray-200">
+                                    {[dk.city, dk.state].filter(Boolean).join(', ') || '—'}
+                                  </div>
+                                </td>
+
+                                {/* 4. Temple */}
+                                <td className="py-3 px-4">
+                                  {(!dk.temples || dk.temples.length === 0) ? (
+                                    <span className="text-gray-500 italic text-[11px]">Not Assigned</span>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      {dk.temples.map((t: any) => (
+                                        <div key={t.id} className="text-amber-300 font-semibold text-[11px]">
+                                          {t.name}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </td>
+
+                                {/* 5. Created At */}
+                                <td className="py-3 px-4">
+                                  <div className="text-gray-200 font-mono text-[11px] whitespace-nowrap">
+                                    {dk.createdAt
+                                      ? new Date(dk.createdAt).toLocaleString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        second: '2-digit',
+                                        hour12: true,
+                                      })
+                                      : '—'}
+                                  </div>
+                                </td>
+
+                                {/* 6. Status */}
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${dk.isSuspended ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
+                                      {dk.isSuspended ? 'INACTIVE' : 'ACTIVE'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={actionLoadingId === dk.id}
+                                      onClick={() => handleToggleUserAccountStatus(dk.id, !dk.isSuspended, 'DHARMA_KARTHA')}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition ${dk.isSuspended
+                                        ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border-emerald-500/30'
+                                        : 'bg-red-500/15 hover:bg-red-500/25 text-red-400 border-red-500/30'
+                                        }`}
+                                    >
+                                      {dk.isSuspended ? 'Activate' : 'Deactivate'}
+                                    </button>
+                                  </div>
+                                </td>
+
+                                {/* 7. Actions */}
+                                <td className="py-3 px-4 text-right">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedDkRecord(dk);
+                                        setSelectedDkTempleIndex(0);
+                                        setDkPageTab('personal');
+                                        setActiveDkDetailTab('about');
+                                      }}
+                                      className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-emerald-500/50 rounded text-[11px] font-semibold text-gray-300 hover:text-emerald-400 inline-flex items-center gap-1 transition"
+                                    >
+                                      <Eye className="w-3 h-3 text-emerald-400" />
+                                      <span>View</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedDkRecord(null);
+                                        handleEditCustomer(dk.id);
+                                      }}
+                                      className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-amber-500/50 rounded text-[11px] font-semibold text-gray-300 hover:text-amber-400 inline-flex items-center gap-1 transition"
+                                    >
+                                      <Edit className="w-3 h-3 text-amber-400" />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSoftDeleteUser(dk.id, dk.fullName || dk.phoneNumber)}
+                                      disabled={actionLoadingId === dk.id}
+                                      className="p-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded transition"
+                                      title="Archive Dharma Kartha"
+                                    >
+                                      <Archive className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     )}
                   </div>
-                </div>
-              )}
 
-              {/* View 2B: Devotees View */}
-              {userSubTab === 'all' && selectedUserSubtitle === 'devotees' && (
-                <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
-                  <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
+                  {/* Server-side Pagination Footer */}
+                  <div className="px-5 py-3 bg-[#141414] border-t border-[#2C2C2C] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">
                     <div>
-                      <h2 className="text-base font-bold text-gray-100">Registered Devotees (MySQL `app_users`)</h2>
-                      <p className="text-xs text-gray-400">Active devotee profiles queried directly from MySQL via Prisma.</p>
+                      Showing page <strong className="text-gray-200">{dkPage}</strong> of{' '}
+                      <strong className="text-gray-200">{dkTotalPages}</strong> ({dkTotal || dharmaKarthas.length} total)
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={dkLimit}
+                        onChange={(e) => {
+                          const nextLimit = Number(e.target.value);
+                          setDkLimit(nextLimit);
+                          setDkPage(1);
+                          loadDharmaKarthas(dkSearch, 1, nextLimit, dkAccountStatusFilter);
+                        }}
+                        className="px-2 py-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value={10}>10 / page</option>
+                        <option value={20}>20 / page</option>
+                        <option value={50}>50 / page</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={dkPage <= 1}
+                        onClick={() => {
+                          const prev = Math.max(1, dkPage - 1);
+                          setDkPage(prev);
+                          loadDharmaKarthas(dkSearch, prev, dkLimit, dkAccountStatusFilter);
+                        }}
+                        className="px-3 py-1 bg-[#1E1E1E] hover:bg-[#252525] disabled:opacity-40 border border-[#2C2C2C] rounded text-xs font-semibold text-gray-200 transition"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dkPage >= dkTotalPages}
+                        onClick={() => {
+                          const next = Math.min(dkTotalPages, dkPage + 1);
+                          setDkPage(next);
+                          loadDharmaKarthas(dkSearch, next, dkLimit, dkAccountStatusFilter);
+                        }}
+                        className="px-3 py-1 bg-[#1E1E1E] hover:bg-[#252525] disabled:opacity-40 border border-[#2C2C2C] rounded text-xs font-semibold text-gray-200 transition"
+                      >
+                        Next
+                      </button>
                     </div>
                   </div>
-                  <div className="overflow-x-auto">
-                    {users.filter(u => !u.isDeleted).length === 0 ? (
-                      <div className="p-12 text-center text-xs text-gray-400 space-y-2">
-                        <p className="font-semibold text-gray-300">No active registered mobile devotee profiles yet.</p>
-                      </div>
-                    ) : (
-                      <table className="w-full text-left text-xs text-gray-300">
-                        <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
-                          <tr>
-                            <th className="px-6 py-3">User ID</th>
-                            <th className="px-6 py-3">Phone / Identifier</th>
-                            <th className="px-6 py-3">Language</th>
-                            <th className="px-6 py-3">Status</th>
-                            <th className="px-6 py-3">Registered At</th>
-                            <th className="px-6 py-3 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#2C2C2C]">
-                          {users.filter(u => !u.isDeleted).map(u => (
-                            <tr key={u.id} className="hover:bg-neutral-800/40">
-                              <td className="px-6 py-4 font-mono text-gray-500">#{u.id}</td>
-                              <td className="px-6 py-4 font-semibold text-gray-100">
-                                {u.fullName ? `${u.fullName} (${u.phoneNumber || u.deviceUuid})` : u.phoneNumber || u.deviceUuid || 'Anonymous Client'}
-                              </td>
-                              <td className="px-6 py-4 uppercase font-mono text-amber-400">{u.preferredLang}</td>
-                              <td className="px-6 py-4">
-                                {u.deletionRequested ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                                    DELETION REQUESTED
-                                  </span>
-                                ) : (
-                                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.isSuspended ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
-                                    {u.isSuspended ? 'SUSPENDED' : 'ACTIVE'}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-6 py-4 text-gray-400">{new Date(u.createdAt).toLocaleDateString()}</td>
-                              <td className="px-6 py-4 text-right">
-                                <div className="flex items-center justify-end gap-2">
-                                  <button
-                                    onClick={() => handleSoftDeleteUser(u.id, u.fullName || u.phoneNumber)}
-                                    disabled={actionLoadingId === u.id}
-                                    className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 rounded text-[11px] font-semibold flex items-center gap-1 transition"
-                                  >
-                                    <Archive className="w-3 h-3" />
-                                    <span>Soft Delete</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePermanentDeleteUser(u.id, u.fullName || u.phoneNumber)}
-                                    disabled={actionLoadingId === u.id}
-                                    className="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded text-[11px] font-semibold flex items-center gap-1 transition"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                    <span>Delete</span>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* MODAL DIALOG: COMPLETE DYNAMIC DHARMA KARTHA & MANDIR RECORD DETAILS */}
-              {selectedDkRecord && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-                  <div className="bg-[#1C1C1C] border border-[#333] rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                    {/* Modal Top Bar */}
-                    <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between bg-[#171717]">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-amber-600/30 border border-amber-600/50 flex items-center justify-center text-amber-300 font-bold text-base shrink-0">
-                          {selectedDkRecord.fullName ? selectedDkRecord.fullName.charAt(0).toUpperCase() : 'D'}
+            {/* View 2B: Customers (Devotees) View — Strictly DB-driven */}
+            {userSubTab === 'all' && selectedUserSubtitle === 'devotees' && (
+              <div className="space-y-4">
+                {/* Customer List Table */}
+                {!viewingUser && !editingUser && (
+                  <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden shadow-xl">
+                    <div className="p-5 border-b border-[#2C2C2C] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <h2 className="text-base font-bold text-gray-100">Customers / Devotees</h2>
+                        <p className="text-xs text-gray-400">
+                          Customer profiles fetched directly from MySQL (`app_users`). Total: {userTotal}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative w-full sm:w-72">
+                          <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-500" />
+                          <input
+                            type="text"
+                            placeholder="Search name, phone, email, city, pincode..."
+                            value={userSearch}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setUserSearch(val);
+                              setUserPage(1);
+                              loadUsers(1, userLimit, val, userAccountStatusFilter);
+                            }}
+                            className="w-full pl-9 pr-3 py-1.5 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
+                          />
                         </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h2 className="text-base font-bold text-gray-100">{selectedDkRecord.fullName}</h2>
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                              {selectedDkRecord.membershipRole || 'OWNER'}
-                            </span>
+                        <select
+                          value={userAccountStatusFilter}
+                          onChange={(e) => {
+                            const next = e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE';
+                            setUserAccountStatusFilter(next);
+                            setUserPage(1);
+                            loadUsers(1, userLimit, userSearch, next);
+                          }}
+                          className="px-2.5 py-1.5 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                        >
+                          <option value="ALL">All Status</option>
+                          <option value="ACTIVE">Active</option>
+                          <option value="INACTIVE">Inactive</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => loadUsers(userPage, userLimit, userSearch)}
+                          className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 inline-flex items-center gap-1.5 transition"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      {users.length === 0 ? (
+                        <div className="p-12 text-center text-xs text-gray-400 space-y-2">
+                          <p className="font-semibold text-gray-300">No customer records found in database.</p>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left text-xs text-gray-300">
+                          <thead className="bg-[#141414] uppercase text-[11px] text-gray-400 border-b border-[#2C2C2C]">
+                            <tr>
+                              <th className="py-3 px-4 w-10">
+                                <input
+                                  type="checkbox"
+                                  checked={users.length > 0 && users.every((u) => selectedUserIds.includes(u.id))}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedUserIds(users.map((u) => u.id));
+                                    } else {
+                                      setSelectedUserIds([]);
+                                    }
+                                  }}
+                                  className="w-4 h-4 rounded border-[#2C2C2C] accent-[#FFB300] cursor-pointer"
+                                />
+                              </th>
+                              <th className="py-3 px-4">Customer</th>
+                              <th className="py-3 px-4">Contact</th>
+                              <th className="py-3 px-4">Location</th>
+                              <th className="py-3 px-4">Preferences</th>
+                              <th className="py-3 px-4">Created At</th>
+                              <th className="py-3 px-4">Status</th>
+                              <th className="py-3 px-4 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#2C2C2C]">
+                            {users.map((u) => {
+                              const isSelected = selectedUserIds.includes(u.id);
+                              return (
+                                <tr key={u.id} className={`hover:bg-[#252525]/60 transition ${isSelected ? 'bg-[#FFB300]/5' : ''}`}>
+                                  <td className="py-3 px-4">
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedUserIds((prev) => [...prev, u.id]);
+                                        } else {
+                                          setSelectedUserIds((prev) => prev.filter((id) => id !== u.id));
+                                        }
+                                      }}
+                                      className="w-4 h-4 rounded border-[#2C2C2C] accent-[#FFB300] cursor-pointer"
+                                    />
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="flex items-center gap-3">
+                                      {u.profileImageUrl ? (
+                                        <img
+                                          src={resolveDeityImageUrl(u.profileImageUrl)}
+                                          alt={u.fullName || 'Customer'}
+                                          className="w-9 h-9 rounded-full object-cover border border-[#2C2C2C] bg-[#141414] flex-shrink-0"
+                                          onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                                        />
+                                      ) : (
+                                        <div className="w-9 h-9 rounded-full border border-[#2C2C2C] bg-[#141414] flex items-center justify-center flex-shrink-0 text-amber-400 font-bold">
+                                          {(u.fullName || u.phoneNumber || 'C').charAt(0).toUpperCase()}
+                                        </div>
+                                      )}
+                                      <div>
+                                        <div className="font-bold text-gray-100">{u.fullName || '—'}</div>
+                                        <div className="text-[11px] font-mono text-gray-500">#{u.id}</div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="text-gray-200 font-medium">{u.phoneNumber || '—'}</div>
+                                    <div className="text-[11px] text-gray-400">{u.email || '—'}</div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="text-gray-200">
+                                      {[u.city, u.district, u.state].filter(Boolean).join(', ') || '—'}
+                                    </div>
+                                    <div className="text-[11px] text-gray-400 font-mono">{u.pincode || '—'}</div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="uppercase font-mono text-amber-400">{u.preferredLang || '—'}</div>
+                                    <div className="text-[11px] text-gray-400">
+                                      Updates: {u.devotionalUpdatesEnabled ? 'On' : 'Off'}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="text-gray-200 font-mono text-[11px] whitespace-nowrap">
+                                      {u.createdAt
+                                        ? new Date(u.createdAt).toLocaleString('en-IN', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          year: 'numeric',
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                          second: '2-digit',
+                                          hour12: true,
+                                        })
+                                        : '—'}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    {u.deletionRequested ? (
+                                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                        DELETION REQUESTED
+                                      </span>
+                                    ) : (
+                                      <div className="flex items-center gap-1.5">
+                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.isSuspended ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
+                                          {u.isSuspended ? 'INACTIVE' : 'ACTIVE'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={actionLoadingId === u.id}
+                                          onClick={() => handleToggleUserAccountStatus(u.id, !u.isSuspended)}
+                                          className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition ${u.isSuspended
+                                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border-emerald-500/30'
+                                            : 'bg-red-500/15 hover:bg-red-500/25 text-red-400 border-red-500/30'
+                                            }`}
+                                        >
+                                          {u.isSuspended ? 'Activate' : 'Deactivate'}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-4 text-right">
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        onClick={() => handleViewCustomer(u.id)}
+                                        className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-emerald-500/50 rounded text-[11px] font-semibold text-gray-300 hover:text-emerald-400 inline-flex items-center gap-1 transition"
+                                      >
+                                        <Eye className="w-3 h-3 text-emerald-400" />
+                                        <span>View</span>
+                                      </button>
+                                      <button
+                                        onClick={() => handleEditCustomer(u.id)}
+                                        className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-amber-500/50 rounded text-[11px] font-semibold text-gray-300 hover:text-amber-400 inline-flex items-center gap-1 transition"
+                                      >
+                                        <Edit className="w-3 h-3 text-amber-400" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        onClick={() => handlePermanentDeleteUser(u.id, u.fullName || u.phoneNumber)}
+                                        disabled={actionLoadingId === u.id}
+                                        className="p-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded transition"
+                                        title="Delete Customer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+
+                    {/* Server-side Pagination Footer */}
+                    <div className="px-5 py-3 bg-[#141414] border-t border-[#2C2C2C] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">
+                      <div>
+                        Showing page <strong className="text-gray-200">{userPage}</strong> of{' '}
+                        <strong className="text-gray-200">{userTotalPages}</strong> ({userTotal} total)
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={userLimit}
+                          onChange={(e) => {
+                            const nextLimit = Number(e.target.value);
+                            setUserLimit(nextLimit);
+                            setUserPage(1);
+                            loadUsers(1, nextLimit, userSearch);
+                          }}
+                          className="px-2 py-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                        >
+                          <option value={10}>10 / page</option>
+                          <option value={20}>20 / page</option>
+                          <option value={50}>50 / page</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={userPage <= 1}
+                          onClick={() => {
+                            const prev = Math.max(1, userPage - 1);
+                            setUserPage(prev);
+                            loadUsers(prev, userLimit, userSearch);
+                          }}
+                          className="px-3 py-1 bg-[#1E1E1E] hover:bg-[#252525] disabled:opacity-40 border border-[#2C2C2C] rounded text-xs font-semibold text-gray-200 transition"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={userPage >= userTotalPages}
+                          onClick={() => {
+                            const next = Math.min(userTotalPages, userPage + 1);
+                            setUserPage(next);
+                            loadUsers(next, userLimit, userSearch);
+                          }}
+                          className="px-3 py-1 bg-[#1E1E1E] hover:bg-[#252525] disabled:opacity-40 border border-[#2C2C2C] rounded text-xs font-semibold text-gray-200 transition"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Customer View by ID Page */}
+                {viewingUser && !editingUser && (
+                  <div className="bg-[#1E1E1E] border border-[#FFB300]/30 rounded-2xl w-full p-6 shadow-xl space-y-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2C2C] pb-4">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setViewingUser(null)}
+                          className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 transition"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" /><span>Back</span>
+                        </button>
+                        <div className="flex items-center gap-3">
+                          {viewingUser.profileImageUrl ? (
+                            <img
+                              src={resolveDeityImageUrl(viewingUser.profileImageUrl)}
+                              alt={viewingUser.fullName || 'Customer'}
+                              className="w-12 h-12 rounded-full object-cover border border-[#FFB300]/40"
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-[#141414] border border-[#FFB300]/40 flex items-center justify-center text-amber-400 font-bold text-lg">
+                              {(viewingUser.fullName || viewingUser.phoneNumber || 'C').charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <h3 className="text-lg font-bold text-[#FFB300] flex items-center gap-2">
+                              <span>{viewingUser.fullName || 'Unnamed Customer'}</span>
+                              {viewingUser.phoneNumber && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/60 text-emerald-400 border border-emerald-800/40">
+                                  Verified
+                                </span>
+                              )}
+                            </h3>
+                            <p className="text-xs text-gray-400">
+                              {viewingUser.phoneNumber || 'No phone'} • Customer ID #{viewingUser.id} • Devotee Since{' '}
+                              {new Date(viewingUser.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+                            </p>
                           </div>
-                          <p className="text-xs text-gray-400 mt-0.5">
-                            📞 {selectedDkRecord.phoneNumber || 'N/A'} • ✉️ {selectedDkRecord.email || 'N/A'} • 📍 {selectedDkRecord.city}, {selectedDkRecord.state}
-                          </p>
                         </div>
                       </div>
-
                       <button
-                        onClick={() => setSelectedDkRecord(null)}
-                        className="w-8 h-8 rounded-lg bg-[#252525] hover:bg-[#333] text-gray-400 hover:text-white flex items-center justify-center transition"
+                        type="button"
+                        onClick={() => handleEditCustomer(viewingUser.id)}
+                        className="px-3.5 py-2 bg-[#141414] hover:bg-[#252525] border border-amber-500/40 rounded-lg text-xs font-semibold text-amber-400 flex items-center gap-1.5 transition"
                       >
-                        <X className="w-4 h-4" />
+                        <Edit className="w-3.5 h-3.5" />
+                        <span>Edit Customer</span>
                       </button>
                     </div>
 
+                    {loadingViewingUser ? (
+                      <div className="py-12 text-center text-xs text-gray-400">Loading customer record...</div>
+                    ) : (
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                          <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Personal Information</h4>
+                          <div className="space-y-2 text-xs">
+                            <div className="flex justify-between"><span className="text-gray-500">Full Name</span><span className="text-gray-100 font-medium">{viewingUser.fullName || '—'}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Date of Birth</span><span className="text-gray-100 font-medium">{viewingUser.dateOfBirth || '—'}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Gender</span><span className="text-gray-100 font-medium">{viewingUser.gender || '—'}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Rashi</span><span className="text-gray-100 font-medium">{viewingUser.rashiName || '—'}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Nakshatram</span><span className="text-gray-100 font-medium">{viewingUser.nakshatraName || '—'}</span></div>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                          <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Contact Information</h4>
+                          <div className="space-y-2 text-xs">
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">Phone</span><span className="text-gray-100 font-medium">{viewingUser.phoneNumber || '—'}</span></div>
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">Email</span><span className="text-gray-100 font-medium break-all">{viewingUser.email || '—'}</span></div>
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">Address</span><span className="text-gray-100 font-medium text-right">{viewingUser.addressLine || '—'}</span></div>
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">State</span><span className="text-gray-100 font-medium">{viewingUser.state || '—'}</span></div>
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">District</span><span className="text-gray-100 font-medium">{viewingUser.district || '—'}</span></div>
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">City / Town</span><span className="text-gray-100 font-medium">{viewingUser.city || '—'}</span></div>
+                            <div className="flex justify-between gap-2"><span className="text-gray-500">Pincode</span><span className="text-gray-100 font-mono">{viewingUser.pincode || '—'}</span></div>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-3">
+                          <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Devotional Preferences</h4>
+                          <div className="space-y-2 text-xs">
+                            <div className="flex justify-between"><span className="text-gray-500">Preferred Language</span><span className="text-gray-100 uppercase font-mono">{viewingUser.preferredLang || '—'}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Receive Temple Updates</span><span className="text-gray-100 font-medium">{viewingUser.devotionalUpdatesEnabled ? 'Enabled' : 'Disabled'}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-500">Onboarding Status</span><span className="text-gray-100 font-medium">{viewingUser.profileOnboardingStatus || '—'}</span></div>
+                            <div className="flex justify-between items-center"><span className="text-gray-500">Account Status</span><span className={viewingUser.isSuspended ? 'text-red-400 font-semibold' : 'text-emerald-400 font-semibold'}>{viewingUser.isSuspended ? 'Inactive' : 'Active'}</span></div>
+                            <div className="pt-2">
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === viewingUser.id}
+                                onClick={() => handleToggleUserAccountStatus(viewingUser.id, !viewingUser.isSuspended)}
+                                className={`w-full py-1.5 rounded-lg text-xs font-bold border transition ${viewingUser.isSuspended
+                                  ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border-emerald-500/30'
+                                  : 'bg-red-500/15 hover:bg-red-500/25 text-red-400 border-red-500/30'
+                                  }`}
+                              >
+                                {viewingUser.isSuspended ? 'Set Account Active' : 'Set Account Inactive'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Customer / Dharma Kartha Edit Page */}
+              </div>
+            )}
+
+            {userSubTab === 'all' && editingUser && (
+              <div className="bg-[#1E1E1E] border border-[#FFB300]/30 rounded-2xl w-full p-6 shadow-xl space-y-5">
+                <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-4">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditingUser(null)}
+                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /><span>Back</span>
+                    </button>
+                    <h3 className="text-base font-bold text-[#FFB300]">
+                      Edit Customer #{editingUser.id}
+                    </h3>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveCustomer} className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Full Name</label>
+                      <input
+                        type="text"
+                        value={editingUser.fullName || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, fullName: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Phone Number</label>
+                      <input
+                        type="text"
+                        value={editingUser.phoneNumber || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, phoneNumber: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Email</label>
+                      <input
+                        type="email"
+                        value={editingUser.email || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Date of Birth</label>
+                      <input
+                        type="date"
+                        value={editingUser.dateOfBirth || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, dateOfBirth: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Gender</label>
+                      <select
+                        value={editingUser.gender || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, gender: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="">Select Gender</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Preferred Language</label>
+                      <select
+                        value={editingUser.preferredLang || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, preferredLang: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="">Select Language</option>
+                        {(customerMasterOptions?.languages || languages).map((l: any) => (
+                          <option key={l.code} value={l.code}>
+                            {l.nativeName || l.name} ({l.code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Rashi</label>
+                      <select
+                        value={editingUser.rashiId ?? ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, rashiId: e.target.value ? Number(e.target.value) : null })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="">Select Rashi</option>
+                        {(customerMasterOptions?.rashis || []).map((r: any) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name || r.code}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Nakshatram</label>
+                      <select
+                        value={editingUser.nakshatraId ?? ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, nakshatraId: e.target.value ? Number(e.target.value) : null })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="">Select Nakshatram</option>
+                        {(customerMasterOptions?.nakshatras || []).map((n: any) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name || n.code}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Address</label>
+                      <input
+                        type="text"
+                        value={editingUser.addressLine || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, addressLine: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">State</label>
+                      <input
+                        type="text"
+                        value={editingUser.state || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, state: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">District</label>
+                      <input
+                        type="text"
+                        value={editingUser.district || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, district: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">City / Town</label>
+                      <input
+                        type="text"
+                        value={editingUser.city || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, city: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">Pincode</label>
+                      <input
+                        type="text"
+                        value={editingUser.pincode || ''}
+                        onChange={(e) => setEditingUser({ ...editingUser, pincode: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-6 pt-2">
+                    <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingUser.devotionalUpdatesEnabled !== false}
+                        onChange={(e) => setEditingUser({ ...editingUser, devotionalUpdatesEnabled: e.target.checked })}
+                        className="rounded border-[#2C2C2C] accent-[#FFB300]"
+                      />
+                      <span>Receive Temple Updates</span>
+                    </label>
+                    <div className="flex items-center gap-2 text-xs text-gray-300">
+                      <span className="font-semibold text-gray-400">Account Status:</span>
+                      <select
+                        value={editingUser.isSuspended ? 'INACTIVE' : 'ACTIVE'}
+                        onChange={(e) => setEditingUser({ ...editingUser, isSuspended: e.target.value === 'INACTIVE' })}
+                        className="px-3 py-1.5 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive (Blocked)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#2C2C2C]">
+                    <button
+                      type="button"
+                      onClick={() => setEditingUser(null)}
+                      className="px-4 py-2 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 transition"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingUser}
+                      className="px-5 py-2 bg-gradient-to-r from-[#D84315] to-[#BF360C] hover:from-[#BF360C] hover:to-[#A32F09] disabled:opacity-50 text-white rounded-lg text-xs font-bold transition"
+                    >
+                      {isSavingUser ? 'Saving...' : 'Save Changes'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* NORMAL PAGE: COMPLETE DYNAMIC DHARMA KARTHA & MANDIR RECORD DETAILS */}
+            {userSubTab === 'all' && selectedUserSubtitle === 'dharma_karthas' && selectedDkRecord && !editingUser && (
+              <div className="bg-[#1E1E1E] border border-[#FFB300]/30 rounded-2xl w-full shadow-xl overflow-hidden space-y-0">
+                {/* Top Bar */}
+                <div className="p-5 border-b border-[#2C2C2C] flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#171717]">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDkRecord(null)}
+                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
+                    <div className="w-10 h-10 rounded-full bg-amber-600/30 border border-amber-600/50 flex items-center justify-center text-amber-300 font-bold text-base shrink-0">
+                      {selectedDkRecord.fullName ? selectedDkRecord.fullName.charAt(0).toUpperCase() : 'D'}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-base font-bold text-gray-100">{selectedDkRecord.fullName}</h2>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${selectedDkRecord.isSuspended ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'}`}>
+                          {selectedDkRecord.isSuspended ? 'INACTIVE' : 'ACTIVE'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        Dharma Kartha ID #{selectedDkRecord.id} • {selectedDkRecord.phoneNumber || 'No phone'} • {selectedDkRecord.email || 'No email'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={actionLoadingId === selectedDkRecord.id}
+                      onClick={() => handleToggleUserAccountStatus(selectedDkRecord.id, !selectedDkRecord.isSuspended, 'DHARMA_KARTHA')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${selectedDkRecord.isSuspended
+                        ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40'
+                        : 'bg-red-500/20 hover:bg-red-500/30 text-red-300 border-red-500/40'
+                        }`}
+                    >
+                      {selectedDkRecord.isSuspended ? 'Set Active' : 'Set Inactive'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dkId = selectedDkRecord.id;
+                        setSelectedDkRecord(null);
+                        handleEditCustomer(dkId);
+                      }}
+                      className="px-3.5 py-1.5 bg-[#141414] hover:bg-[#252525] border border-amber-500/40 rounded-lg text-xs font-semibold text-amber-400 flex items-center gap-1.5 transition"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                      <span>Edit Dharma Kartha</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2 Horizontal Section Headers: 1. Personal Information | 2. Temple */}
+                <div className="px-5 pt-3 border-b border-[#2C2C2C] bg-[#141414] flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDkPageTab('personal')}
+                    className={`px-4 py-2 rounded-t-lg text-xs font-bold border-b-2 transition flex items-center gap-2 ${dkPageTab === 'personal'
+                      ? 'border-[#FFB300] text-[#FFB300] bg-[#1E1E1E]'
+                      : 'border-transparent text-gray-400 hover:text-gray-200'
+                      }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>1. Personal Information</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDkPageTab('temple')}
+                    className={`px-4 py-2 rounded-t-lg text-xs font-bold border-b-2 transition flex items-center gap-2 ${dkPageTab === 'temple'
+                      ? 'border-[#FFB300] text-[#FFB300] bg-[#1E1E1E]'
+                      : 'border-transparent text-gray-400 hover:text-gray-200'
+                      }`}
+                  >
+                    <Landmark className="w-3.5 h-3.5" />
+                    <span>2. Temple ({selectedDkRecord.temples?.length || 0})</span>
+                  </button>
+                </div>
+
+                {/* SECTION 1: PERSONAL INFORMATION */}
+                {dkPageTab === 'personal' && (
+                  <div className="p-5 bg-[#141414] grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div className="bg-[#1C1C1C] border border-[#2C2C2C] rounded-xl p-4 space-y-2">
+                      <h4 className="font-bold text-amber-400 uppercase tracking-wider text-[11px]">Personal Information</h4>
+                      <div className="flex justify-between"><span className="text-gray-500">Full Name</span><span className="text-gray-100 font-medium">{selectedDkRecord.fullName || '—'}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Phone</span><span className="text-gray-100 font-mono">{selectedDkRecord.phoneNumber || '—'}</span></div>
+                      <div className="flex justify-between gap-2"><span className="text-gray-500">Email</span><span className="text-gray-100 break-all">{selectedDkRecord.email || '—'}</span></div>
+                    </div>
+                    <div className="bg-[#1C1C1C] border border-[#2C2C2C] rounded-xl p-4 space-y-2">
+                      <h4 className="font-bold text-amber-400 uppercase tracking-wider text-[11px]">Location</h4>
+                      <div className="flex justify-between"><span className="text-gray-500">City</span><span className="text-gray-100">{selectedDkRecord.city || '—'}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">State</span><span className="text-gray-100">{selectedDkRecord.state || '—'}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Created At</span><span className="text-gray-100 font-mono text-[11px]">{selectedDkRecord.createdAt ? new Date(selectedDkRecord.createdAt).toLocaleString('en-IN') : '—'}</span></div>
+                    </div>
+                    <div className="bg-[#1C1C1C] border border-[#2C2C2C] rounded-xl p-4 space-y-2">
+                      <h4 className="font-bold text-amber-400 uppercase tracking-wider text-[11px]">Account Status</h4>
+                      <div className="flex justify-between"><span className="text-gray-500">Status</span><span className={selectedDkRecord.isSuspended ? 'text-red-400 font-bold' : 'text-emerald-400 font-bold'}>{selectedDkRecord.isSuspended ? 'Inactive (Blocked)' : 'Active'}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Temples Linked</span><span className="text-amber-300 font-bold">{selectedDkRecord.temples?.length || 0}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-500">Membership</span><span className="text-gray-100">{selectedDkRecord.membershipStatus || 'APPROVED'}</span></div>
+                    </div>
+                  </div>
+                )}
+
+                {/* SECTION 2: TEMPLE */}
+                {dkPageTab === 'temple' && (
+                  <>
                     {/* Temple Selector (if multiple temples) */}
                     {selectedDkRecord.temples && selectedDkRecord.temples.length > 1 && (
                       <div className="px-5 py-2.5 bg-[#141414] border-b border-[#2C2C2C] flex items-center gap-2 overflow-x-auto">
@@ -9233,20 +11224,20 @@ export default function EnterpriseSuperAdminDashboard() {
                       </div>
                     )}
 
-                    {/* Modal Content Body */}
+                    {/* Temple Content Body */}
                     {(!selectedDkRecord.temples || selectedDkRecord.temples.length === 0) ? (
                       <div className="p-12 text-center text-xs text-gray-400 space-y-2">
                         <Landmark className="w-8 h-8 text-gray-500 mx-auto mb-2" />
-                        <p className="font-semibold text-gray-200">No Holy Temple Associated With This Trustee Yet</p>
-                        <p className="text-gray-500">This Dharma Kartha has registered their account but has not yet linked or registered a mandir.</p>
+                        <p className="font-semibold text-gray-200">No Temple Associated With This Dharma Kartha Yet</p>
+                        <p className="text-gray-500">This Dharma Kartha has not registered or linked a temple yet.</p>
                       </div>
                     ) : (
                       (() => {
                         const temple = selectedDkRecord.temples[selectedDkTempleIndex] || selectedDkRecord.temples[0];
                         return (
                           <div className="flex-1 flex flex-col overflow-hidden">
-                            {/* 7 Modules Navigation Tabs */}
-                            <div className="flex items-center gap-1.5 px-5 pt-3 border-b border-[#2C2C2C] bg-[#141414] overflow-x-auto text-xs">
+                            {/* 7 Temple Sub-Tabs */}
+                            <div className="flex items-center gap-1.5 px-5 pt-3 border-b border-[#2C2C2C] bg-[#141414] overflow-x-auto text-xs whitespace-nowrap">
                               <button
                                 onClick={() => setActiveDkDetailTab('about')}
                                 className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'about'
@@ -9255,27 +11246,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                   }`}
                               >
                                 <Landmark className="w-3.5 h-3.5" />
-                                <span>1. About & History</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('speciality')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'speciality'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Sparkles className="w-3.5 h-3.5" />
-                                <span>2. Speciality</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('contact')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'contact'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Phone className="w-3.5 h-3.5" />
-                                <span>3. Contact</span>
+                                <span>Temple Photo &amp; About</span>
                               </button>
                               <button
                                 onClick={() => setActiveDkDetailTab('timings')}
@@ -9285,27 +11256,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                   }`}
                               >
                                 <Clock className="w-3.5 h-3.5" />
-                                <span>4. Timings & Aarthi ({temple.timings?.length || 0})</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('events')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'events'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Calendar className="w-3.5 h-3.5" />
-                                <span>5. Events ({temple.events?.length || 0})</span>
-                              </button>
-                              <button
-                                onClick={() => setActiveDkDetailTab('festivals')}
-                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'festivals'
-                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
-                                  : 'border-transparent text-gray-400 hover:text-gray-200'
-                                  }`}
-                              >
-                                <Flame className="w-3.5 h-3.5" />
-                                <span>6. Festivals ({temple.festivals?.length || 0})</span>
+                                <span>Time &amp; Aarti ({temple.timings?.length || 0})</span>
                               </button>
                               <button
                                 onClick={() => setActiveDkDetailTab('gallery')}
@@ -9315,26 +11266,97 @@ export default function EnterpriseSuperAdminDashboard() {
                                   }`}
                               >
                                 <ImageIcon className="w-3.5 h-3.5" />
-                                <span>7. Gallery ({temple.gallery?.length || 0})</span>
+                                <span>Media ({temple.gallery?.length || 0})</span>
+                              </button>
+                              <button
+                                onClick={() => setActiveDkDetailTab('festivals')}
+                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'festivals'
+                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
+                                  : 'border-transparent text-gray-400 hover:text-gray-200'
+                                  }`}
+                              >
+                                <Flame className="w-3.5 h-3.5" />
+                                <span>Festivals ({temple.festivals?.length || 0})</span>
+                              </button>
+                              <button
+                                onClick={() => setActiveDkDetailTab('contact')}
+                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'contact'
+                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
+                                  : 'border-transparent text-gray-400 hover:text-gray-200'
+                                  }`}
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                <span>Contact</span>
+                              </button>
+                              <button
+                                onClick={() => setActiveDkDetailTab('speciality')}
+                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'speciality'
+                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
+                                  : 'border-transparent text-gray-400 hover:text-gray-200'
+                                  }`}
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>Specializations</span>
+                              </button>
+                              <button
+                                onClick={() => setActiveDkDetailTab('temple_type')}
+                                className={`px-3.5 py-2 rounded-t-lg font-semibold transition flex items-center gap-1.5 border-b-2 ${activeDkDetailTab === 'temple_type'
+                                  ? 'border-amber-500 text-amber-400 bg-[#1E1E1E]'
+                                  : 'border-transparent text-gray-400 hover:text-gray-200'
+                                  }`}
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>Type of Mandir</span>
                               </button>
                             </div>
 
                             {/* Tab Panels */}
                             <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs text-gray-300">
+                              {/* TYPE OF MANDIR */}
+                              {activeDkDetailTab === 'temple_type' && (
+                                <div className="bg-[#161616] border border-[#282828] rounded-xl p-5 space-y-3">
+                                  <h4 className="font-bold text-amber-300 text-xs uppercase">Type of Mandir</h4>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                      <span className="text-gray-500 block">Primary Deity</span>
+                                      <span className="text-gray-100 font-semibold">{temple.primaryDeity || '—'}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-gray-500 block">Mandir Type / Category</span>
+                                      <span className="text-gray-100 font-semibold">{temple.templeType || temple.category || '—'}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-gray-500 block">Temple Status</span>
+                                      <span className="text-emerald-400 font-semibold">{temple.status || '—'}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-gray-500 block">Location</span>
+                                      <span className="text-gray-100">{[temple.city, temple.district, temple.state, temple.country].filter(Boolean).join(', ') || '—'}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
                               {/* TAB 1: ABOUT & HISTORY */}
                               {activeDkDetailTab === 'about' && (
                                 <div className="space-y-5">
                                   <div className="flex flex-col md:flex-row gap-5 items-start">
-                                    {temple.heroImageUrl && (
+                                    {temple.heroImageUrl ? (
                                       <img
                                         src={temple.heroImageUrl}
                                         alt={temple.name}
                                         className="w-full md:w-56 h-36 object-cover rounded-xl border border-[#333] shrink-0"
                                       />
+                                    ) : (
+                                      <div className="w-full md:w-56 h-36 rounded-xl border-2 border-dashed border-[#333] bg-[#141414] flex flex-col items-center justify-center gap-2 text-gray-500 shrink-0">
+                                        <div className="w-10 h-10 rounded-full bg-[#1E1E1E] border border-[#2C2C2C] flex items-center justify-center">
+                                          <ImageIcon className="w-5 h-5 text-gray-500" />
+                                        </div>
+                                        <span className="text-[11px] font-semibold">No Temple Photo</span>
+                                      </div>
                                     )}
                                     <div className="space-y-2 flex-1">
                                       <div className="flex items-center gap-2">
-                                        <h3 className="text-lg font-bold text-gray-100">{temple.name}</h3>
+                                        <h3 className="text-lg font-bold text-gray-100">{temple.name || '—'}</h3>
                                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                                           {temple.status || 'PUBLISHED'}
                                         </span>
@@ -9343,7 +11365,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                         <p className="text-gray-400"><b>Alternate Name:</b> {temple.alternateName}</p>
                                       )}
                                       <p className="text-gray-300">
-                                        <b>Primary Deity:</b> <span className="text-amber-400 font-semibold">{temple.primaryDeity}</span> • 📍 {temple.city}, {temple.district ? `${temple.district}, ` : ''}{temple.state}
+                                        <b>Primary Deity:</b> <span className="text-amber-400 font-semibold">{temple.primaryDeity || '—'}</span> • 📍 {[temple.city, temple.district, temple.state].filter(Boolean).join(', ') || '—'}
                                       </p>
                                       {temple.shortDescription && (
                                         <p className="text-gray-400 italic bg-[#151515] p-3 rounded-lg border border-[#282828] leading-relaxed">
@@ -9359,19 +11381,27 @@ export default function EnterpriseSuperAdminDashboard() {
                                         <Landmark className="w-4 h-4 text-amber-400" />
                                         <span>About the Holy Temple</span>
                                       </h4>
-                                      <p className="text-gray-300 leading-relaxed text-xs">
-                                        {temple.about || 'No detailed description recorded in database.'}
-                                      </p>
+                                      {temple.about ? (
+                                        <p className="text-gray-300 leading-relaxed text-xs">{temple.about}</p>
+                                      ) : (
+                                        <div className="border border-dashed border-[#2C2C2C] bg-[#141414] rounded-lg p-4 text-center text-gray-500 italic">
+                                          No temple description added yet.
+                                        </div>
+                                      )}
                                     </div>
 
                                     <div className="bg-[#161616] border border-[#282828] p-4 rounded-xl space-y-2">
                                       <h4 className="font-bold text-amber-300 text-xs uppercase flex items-center gap-1.5">
                                         <Scroll className="w-4 h-4 text-amber-400" />
-                                        <span>Sacred History & Divine Origins</span>
+                                        <span>Sacred History &amp; Divine Origins</span>
                                       </h4>
-                                      <p className="text-gray-300 leading-relaxed text-xs">
-                                        {temple.history || 'No sacred history recorded in database.'}
-                                      </p>
+                                      {temple.history ? (
+                                        <p className="text-gray-300 leading-relaxed text-xs">{temple.history}</p>
+                                      ) : (
+                                        <div className="border border-dashed border-[#2C2C2C] bg-[#141414] rounded-lg p-4 text-center text-gray-500 italic">
+                                          No sacred history added yet.
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -9383,11 +11413,19 @@ export default function EnterpriseSuperAdminDashboard() {
                                   <div className="bg-[#161616] border border-[#282828] p-5 rounded-xl space-y-3">
                                     <h4 className="font-bold text-amber-300 text-sm uppercase flex items-center gap-2">
                                       <Sparkles className="w-4 h-4 text-amber-400" />
-                                      <span>Spiritual Speciality & Architectural Highlights</span>
+                                      <span>Spiritual Speciality &amp; Architectural Highlights</span>
                                     </h4>
-                                    <p className="text-gray-200 leading-relaxed text-xs">
-                                      {temple.speciality || 'No speciality or architectural highlights recorded in database.'}
-                                    </p>
+                                    {temple.speciality ? (
+                                      <p className="text-gray-200 leading-relaxed text-xs">{temple.speciality}</p>
+                                    ) : (
+                                      <div className="border border-dashed border-[#2C2C2C] bg-[#141414] rounded-xl p-8 text-center space-y-2">
+                                        <div className="w-10 h-10 rounded-full bg-[#1E1E1E] border border-[#2C2C2C] flex items-center justify-center mx-auto">
+                                          <Sparkles className="w-5 h-5 text-gray-500" />
+                                        </div>
+                                        <p className="text-gray-300 font-semibold">No Specializations Added Yet</p>
+                                        <p className="text-gray-500 text-[11px]">The Dharma Kartha has not added temple specialities yet.</p>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               )}
@@ -9455,9 +11493,12 @@ export default function EnterpriseSuperAdminDashboard() {
                                   </div>
 
                                   {(!temple.timings || temple.timings.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <Clock className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No daily timings or aarthi schedule configured in database for this temple.</p>
+                                    <div className="border border-dashed border-[#2C2C2C] bg-[#141414] p-10 text-center rounded-xl space-y-2">
+                                      <div className="w-10 h-10 rounded-full bg-[#1E1E1E] border border-[#2C2C2C] flex items-center justify-center mx-auto">
+                                        <Clock className="w-5 h-5 text-gray-500" />
+                                      </div>
+                                      <p className="text-gray-300 font-semibold">No Time &amp; Aarti Schedule Added</p>
+                                      <p className="text-gray-500 text-[11px]">No daily darshan, pooja, or aarthi timings configured in database yet.</p>
                                     </div>
                                   ) : (
                                     <div className="divide-y divide-[#282828] border border-[#282828] rounded-xl overflow-hidden bg-[#161616]">
@@ -9532,9 +11573,12 @@ export default function EnterpriseSuperAdminDashboard() {
                                   </div>
 
                                   {(!temple.festivals || temple.festivals.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <Flame className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No festivals registered in database for this temple.</p>
+                                    <div className="border border-dashed border-[#2C2C2C] bg-[#141414] p-10 text-center rounded-xl space-y-2">
+                                      <div className="w-10 h-10 rounded-full bg-[#1E1E1E] border border-[#2C2C2C] flex items-center justify-center mx-auto">
+                                        <Flame className="w-5 h-5 text-gray-500" />
+                                      </div>
+                                      <p className="text-gray-300 font-semibold">No Festivals Added Yet</p>
+                                      <p className="text-gray-500 text-[11px]">No festivals or mahotsavams have been registered for this temple.</p>
                                     </div>
                                   ) : (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -9575,9 +11619,22 @@ export default function EnterpriseSuperAdminDashboard() {
                                   </div>
 
                                   {(!temple.gallery || temple.gallery.length === 0) ? (
-                                    <div className="bg-[#161616] border border-[#282828] p-8 text-center rounded-xl text-gray-500">
-                                      <ImageIcon className="w-6 h-6 text-gray-600 mx-auto mb-2" />
-                                      <p>No sanctum gallery photos or media uploaded in database for this temple.</p>
+                                    <div className="space-y-4">
+                                      <div className="border border-dashed border-[#2C2C2C] bg-[#141414] p-8 text-center rounded-xl space-y-2">
+                                        <div className="w-10 h-10 rounded-full bg-[#1E1E1E] border border-[#2C2C2C] flex items-center justify-center mx-auto">
+                                          <ImageIcon className="w-5 h-5 text-gray-500" />
+                                        </div>
+                                        <p className="text-gray-300 font-semibold">No Media Gallery Uploaded Yet</p>
+                                        <p className="text-gray-500 text-[11px]">Sanctum photos and gallery images uploaded by the Dharma Kartha will appear here.</p>
+                                      </div>
+                                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                        {[1, 2, 3, 4].map((slot) => (
+                                          <div key={slot} className="aspect-video rounded-xl border-2 border-dashed border-[#2C2C2C] bg-[#141414] flex flex-col items-center justify-center gap-1 text-gray-600">
+                                            <ImageIcon className="w-5 h-5" />
+                                            <span className="text-[10px]">Empty Media Slot</span>
+                                          </div>
+                                        ))}
+                                      </div>
                                     </div>
                                   ) : (
                                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -9608,1696 +11665,3121 @@ export default function EnterpriseSuperAdminDashboard() {
                         );
                       })()
                     )}
+                  </>
+                )}
 
-                    {/* Modal Bottom Footer */}
-                    <div className="p-4 border-t border-[#2C2C2C] bg-[#171717] flex items-center justify-between">
-                      <span className="text-[11px] text-gray-400 flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Saranam Ayyappa Master Trustee Records • Pure Dynamic Database Synchronization</span>
-                      </span>
-                      <button
-                        onClick={() => setSelectedDkRecord(null)}
-                        className="px-4 py-1.5 bg-[#252525] hover:bg-[#333] text-gray-200 text-xs font-semibold rounded-lg transition"
-                      >
-                        Close Record
-                      </button>
-                    </div>
-                  </div>
+                {/* Bottom Footer */}
+                <div className="p-4 border-t border-[#2C2C2C] bg-[#171717] flex items-center justify-between">
+                  <span className="text-[11px] text-gray-400 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Saranam Ayyappa Master Trustee Records • Pure Dynamic Database Synchronization</span>
+                  </span>
+                  <button
+                    onClick={() => setSelectedDkRecord(null)}
+                    className="px-4 py-1.5 bg-[#252525] hover:bg-[#333] text-gray-200 text-xs font-semibold rounded-lg transition"
+                  >
+                    Back to List
+                  </button>
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* DEDICATED SEPARATE PAGE: SOFT DELETED USERS */}
+        {activeTab === 'soft_deleted_users' && (
+          <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
+            <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <UserX className="w-5 h-5 text-rose-400" />
+                  <h2 className="text-base font-bold text-gray-100">Soft-Deleted Devotee Accounts (`is_deleted = true`)</h2>
+                </div>
+                <p className="text-xs text-gray-400 mt-1">
+                  Archived accounts prevented from accessing the app. Devotee data is retained in MySQL for audit and compliance. You can restore access or permanently purge anytime.
+                </p>
+              </div>
+              <button
+                onClick={() => { loadSoftDeletedUsers(); loadUsers(); }}
+                className="flex items-center gap-2 px-3 py-1.5 bg-[#252525] hover:bg-[#2F2F2F] text-xs font-semibold rounded-lg text-gray-300 border border-[#3C3C3C] transition"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh List</span>
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              {softDeletedUsers.length === 0 ? (
+                <div className="p-12 text-center text-xs text-gray-400 space-y-2">
+                  <div className="w-12 h-12 rounded-full bg-neutral-800 border border-neutral-700 text-gray-400 flex items-center justify-center mx-auto mb-2">
+                    <UserX className="w-6 h-6" />
+                  </div>
+                  <p className="font-semibold text-gray-200">No Soft-Deleted User Accounts</p>
+                  <p className="text-gray-500">There are currently no accounts in the soft-deleted archive.</p>
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs text-gray-300">
+                  <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                    <tr>
+                      <th className="px-6 py-3">User ID</th>
+                      <th className="px-6 py-3">Devotee / Identifier</th>
+                      <th className="px-6 py-3">Language</th>
+                      <th className="px-6 py-3">Deactivated Date</th>
+                      <th className="px-6 py-3">Deletion Reason</th>
+                      <th className="px-6 py-3">Status</th>
+                      <th className="px-6 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#2C2C2C]">
+                    {softDeletedUsers.map(u => (
+                      <tr key={u.id} className="hover:bg-neutral-800/40">
+                        <td className="px-6 py-4 font-mono text-gray-500">#{u.id}</td>
+                        <td className="px-6 py-4">
+                          <p className="font-semibold text-gray-100">{u.fullName || 'Devotee'}</p>
+                          <p className="text-[11px] font-mono text-gray-400">{u.phoneNumber || u.deviceUuid || 'No phone'}</p>
+                        </td>
+                        <td className="px-6 py-4 uppercase font-mono text-amber-400">{u.preferredLang}</td>
+                        <td className="px-6 py-4 text-gray-300">
+                          {u.deletedAt ? new Date(u.deletedAt).toLocaleString() : 'N/A'}
+                        </td>
+                        <td className="px-6 py-4 max-w-xs">
+                          <span className="text-gray-400 italic block truncate" title={u.deletionReason || 'Direct admin soft-delete'}>
+                            {u.deletionReason || 'Direct admin soft-delete'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                            SOFT DELETED
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => handleRestoreUser(u.id, u.fullName || u.phoneNumber)}
+                              disabled={actionLoadingId === u.id}
+                              className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+                              title="Reactivate devotee account"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>Restore Account</span>
+                            </button>
+                            <button
+                              onClick={() => handlePermanentDeleteUser(u.id, u.fullName || u.phoneNumber)}
+                              disabled={actionLoadingId === u.id}
+                              className="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
+                              title="Permanently erase from MySQL database"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Permanent Delete</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
             </div>
-          )}
+          </div>
+        )}
 
-          {/* DEDICATED SEPARATE PAGE: SOFT DELETED USERS */}
-          {activeTab === 'soft_deleted_users' && (
-            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
-              <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
+        {/* TAB 9: DASHBOARD OVERVIEW */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
+                <p className="text-xs text-gray-400 font-medium">Registered App Users</p>
+                <p className="text-2xl font-bold text-gray-100 mt-1">{users.length}</p>
+                <span className="text-[10px] text-emerald-400 font-semibold">Real MySQL app_users</span>
+              </div>
+              <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
+                <p className="text-xs text-gray-400 font-medium">Active Categories</p>
+                <p className="text-2xl font-bold text-[#FFB300] mt-1">{stats?.activeCategories ?? categories.length ?? 0}</p>
+                <span className="text-[10px] text-emerald-400 font-semibold">Strict server-side paginated</span>
+              </div>
+              <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
+                <p className="text-xs text-gray-400 font-medium">Languages in DB</p>
+                <p className="text-2xl font-bold text-emerald-400 mt-1">{stats?.totalLanguages ?? languages.length ?? 0}</p>
+                <span className="text-[10px] text-emerald-400 font-semibold">Active configured languages</span>
+              </div>
+              <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
+                <p className="text-xs text-gray-400 font-medium">Recorded Audit Logs</p>
+                <p className="text-2xl font-bold text-orange-400 mt-1">{auditLogs.length}</p>
+                <span className="text-[10px] text-orange-400 font-semibold">Tamper-evident log trail</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 10: ADMIN PROFILE */}
+        {activeTab === 'profile' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <h2 className="text-base font-bold text-gray-100 flex items-center gap-2">
+                <User className="w-5 h-5 text-orange-400" />
+                <span>Master Administrator Profile</span>
+              </h2>
+              <form onSubmit={handleUpdateProfile} className="space-y-4 text-xs">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <UserX className="w-5 h-5 text-rose-400" />
-                    <h2 className="text-base font-bold text-gray-100">Soft-Deleted Devotee Accounts (`is_deleted = true`)</h2>
-                  </div>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Archived accounts prevented from accessing the app. Devotee data is retained in MySQL for audit and compliance. You can restore access or permanently purge anytime.
-                  </p>
+                  <label className="block font-semibold text-gray-400 uppercase mb-1">Email (Identity)</label>
+                  <input
+                    type="text"
+                    value={adminProfile.email}
+                    disabled
+                    className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-400 cursor-not-allowed font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-300 uppercase mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    value={editFullName}
+                    onChange={(e) => setEditFullName(e.target.value)}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
                 </div>
                 <button
-                  onClick={() => { loadSoftDeletedUsers(); loadUsers(); }}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-[#252525] hover:bg-[#2F2F2F] text-xs font-semibold rounded-lg text-gray-300 border border-[#3C3C3C] transition"
+                  type="submit"
+                  className="bg-[#D84315] hover:bg-[#BF360C] text-white px-4 py-2 rounded-lg font-semibold transition"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Refresh List</span>
+                  Save Profile Changes
                 </button>
+              </form>
+            </div>
+
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <h2 className="text-base font-bold text-gray-100 flex items-center gap-2">
+                <Key className="w-5 h-5 text-emerald-400" />
+                <span>Change Password</span>
+              </h2>
+              <form onSubmit={handleChangePassword} className="space-y-4 text-xs">
+                <div className="p-3 rounded-lg bg-[#141414] border border-[#2C2C2C] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="block font-semibold text-gray-300 uppercase">Email Verification (OTP)</span>
+                      <span className="text-[11px] text-gray-400">{adminProfile.email || 'Admin Email'}</span>
+                    </div>
+                    {adminPwOtpVerified ? (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold text-[10px]">
+                        Verified
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={adminPwBusy}
+                        onClick={handleSendAdminPasswordOtp}
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-lg font-semibold transition"
+                      >
+                        {adminPwOtpSent ? 'Resend OTP' : 'Send OTP'}
+                      </button>
+                    )}
+                  </div>
+
+                  {adminPwOtpSent && !adminPwOtpVerified && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={adminPwOtp}
+                        onChange={(e) => setAdminPwOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                        placeholder="Enter 6-digit Email OTP"
+                        maxLength={6}
+                        className="flex-1 bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                      <button
+                        type="button"
+                        disabled={adminPwBusy}
+                        onClick={handleVerifyAdminPasswordOtp}
+                        className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg font-semibold transition"
+                      >
+                        Verify OTP
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {adminPwOtpVerified && (
+                  <>
+                    <div>
+                      <label className="block font-semibold text-gray-300 uppercase mb-1">New Password</label>
+                      <input
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        required
+                        className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-gray-300 uppercase mb-1">Confirm New Password</label>
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        required
+                        className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={adminPwBusy}
+                      className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg font-semibold transition"
+                    >
+                      {adminPwBusy ? 'Updating...' : 'Rotate Password Securely'}
+                    </button>
+                  </>
+                )}
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: LATEST UPDATES & FLASH BROADCASTS */}
+        {activeTab === 'latest_updates' && (
+          <LatestUpdatesCenter
+            apiBaseUrl={API_BASE_URL}
+            adminName={adminProfile?.fullName || 'Master Admin'}
+            onNotify={(msg) => setNotification(msg)}
+          />
+        )}
+
+        {/* TAB: POOJA SERVICES & ADVANCE BOOKINGS (M4) */}
+        {activeTab === 'pooja_bookings' && (
+          <PoojaBookingsManager apiBaseUrl={API_BASE_URL} lang={(selectedLang as AdminLang) || 'en'} />
+        )}
+
+        {/* TAB: TEMPLE PAYMENTS, KYC & RECONCILIATION (M5) */}
+        {activeTab === 'payments_kyc_m5' && (
+          <M5PaymentsAndKycManager apiBaseUrl={API_BASE_URL} lang={(selectedLang as AdminLang) || 'en'} />
+        )}
+
+        {/* TAB: TEMPLE OPERATIONS, PRODUCTS, QR & ANALYTICS (M6) */}
+        {activeTab === 'operations_m6' && (
+          <M6TempleOperationsManager apiBaseUrl={API_BASE_URL} lang={(selectedLang as AdminLang) || 'en'} />
+        )}
+
+        {/* TAB: TICKETS MANAGEMENT */}
+        {activeTab === 'tickets' && (
+          <div className="space-y-6">
+            {/* Top Stats Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div
+                onClick={() => { setSelectedTicketFilter('ALL'); loadTickets('ALL'); }}
+                className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'ALL' ? 'border-[#FFB300] bg-orange-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-gray-400 font-medium">All Tickets</p>
+                  <LifeBuoy className="w-4 h-4 text-gray-400" />
+                </div>
+                <p className="text-2xl font-bold text-gray-100 mt-1">{ticketStats.total}</p>
+                <span className="text-[10px] text-gray-500 font-mono">Total inquiries</span>
+              </div>
+
+              <div
+                onClick={() => { setSelectedTicketFilter('OPEN'); loadTickets('OPEN'); }}
+                className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'OPEN' ? 'border-amber-500 bg-amber-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-amber-400 font-medium">Open Tickets</p>
+                  <Clock className="w-4 h-4 text-amber-400" />
+                </div>
+                <p className="text-2xl font-bold text-amber-400 mt-1">{ticketStats.open}</p>
+                <span className="text-[10px] text-amber-500 font-semibold">Awaiting reply</span>
+              </div>
+
+              <div
+                onClick={() => { setSelectedTicketFilter('IN_PROGRESS'); loadTickets('IN_PROGRESS'); }}
+                className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'IN_PROGRESS' ? 'border-sky-500 bg-sky-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-sky-400 font-medium">In Progress</p>
+                  <RefreshCw className="w-4 h-4 text-sky-400" />
+                </div>
+                <p className="text-2xl font-bold text-sky-400 mt-1">{ticketStats.inProgress}</p>
+                <span className="text-[10px] text-sky-400 font-mono">Under investigation</span>
+              </div>
+
+              <div
+                onClick={() => { setSelectedTicketFilter('RESOLVED'); loadTickets('RESOLVED'); }}
+                className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'RESOLVED' ? 'border-emerald-500 bg-emerald-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-emerald-400 font-medium">Resolved</p>
+                  <CheckCircle className="w-4 h-4 text-emerald-400" />
+                </div>
+                <p className="text-2xl font-bold text-emerald-400 mt-1">{ticketStats.resolved}</p>
+                <span className="text-[10px] text-emerald-400 font-mono">Addressed by team</span>
+              </div>
+
+              <div
+                onClick={() => { setSelectedTicketFilter('CLOSED'); loadTickets('CLOSED'); }}
+                className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'CLOSED' ? 'border-gray-500 bg-neutral-900' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-gray-400 font-medium">Closed</p>
+                  <Archive className="w-4 h-4 text-gray-400" />
+                </div>
+                <p className="text-2xl font-bold text-gray-400 mt-1">{ticketStats.closed}</p>
+                <span className="text-[10px] text-gray-500 font-mono">Archived tickets</span>
+              </div>
+            </div>
+
+            {/* Tickets Table / List */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
+              <div className="p-4 border-b border-[#2C2C2C] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-gray-100 flex items-center gap-2">
+                    <LifeBuoy className="w-4 h-4 text-orange-400" />
+                    <span>Devotee Support Inquiries & Tickets</span>
+                  </h2>
+                  <p className="text-[11px] text-gray-400">
+                    Dynamically fetched from MySQL <code className="text-amber-400 font-mono">support_tickets</code> table via API.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => loadTickets(selectedTicketFilter)}
+                    className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-orange-400" />
+                    <span>Refresh</span>
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
-                {softDeletedUsers.length === 0 ? (
-                  <div className="p-12 text-center text-xs text-gray-400 space-y-2">
-                    <div className="w-12 h-12 rounded-full bg-neutral-800 border border-neutral-700 text-gray-400 flex items-center justify-center mx-auto mb-2">
-                      <UserX className="w-6 h-6" />
-                    </div>
-                    <p className="font-semibold text-gray-200">No Soft-Deleted User Accounts</p>
-                    <p className="text-gray-500">There are currently no accounts in the soft-deleted archive.</p>
-                  </div>
-                ) : (
-                  <table className="w-full text-left text-xs text-gray-300">
-                    <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                <table className="w-full text-left text-xs text-gray-300">
+                  <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                    <tr>
+                      <th className="px-5 py-3">Ticket ID</th>
+                      <th className="px-5 py-3">Devotee / Raised By</th>
+                      <th className="px-5 py-3">Subject & Category</th>
+                      <th className="px-5 py-3">Priority</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3">Created</th>
+                      <th className="px-5 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#2C2C2C]">
+                    {tickets.length === 0 ? (
                       <tr>
-                        <th className="px-6 py-3">User ID</th>
-                        <th className="px-6 py-3">Devotee / Identifier</th>
-                        <th className="px-6 py-3">Language</th>
-                        <th className="px-6 py-3">Deactivated Date</th>
-                        <th className="px-6 py-3">Deletion Reason</th>
-                        <th className="px-6 py-3">Status</th>
-                        <th className="px-6 py-3 text-right">Actions</th>
+                        <td colSpan={7} className="px-6 py-12 text-center text-gray-400">
+                          <LifeBuoy className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
+                          <p className="text-sm font-semibold">No tickets found</p>
+                          <p className="text-xs text-gray-500 mt-1">There are no inquiries matching the selected filter.</p>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#2C2C2C]">
-                      {softDeletedUsers.map(u => (
-                        <tr key={u.id} className="hover:bg-neutral-800/40">
-                          <td className="px-6 py-4 font-mono text-gray-500">#{u.id}</td>
-                          <td className="px-6 py-4">
-                            <p className="font-semibold text-gray-100">{u.fullName || 'Devotee'}</p>
-                            <p className="text-[11px] font-mono text-gray-400">{u.phoneNumber || u.deviceUuid || 'No phone'}</p>
-                          </td>
-                          <td className="px-6 py-4 uppercase font-mono text-amber-400">{u.preferredLang}</td>
-                          <td className="px-6 py-4 text-gray-300">
-                            {u.deletedAt ? new Date(u.deletedAt).toLocaleString() : 'N/A'}
-                          </td>
-                          <td className="px-6 py-4 max-w-xs">
-                            <span className="text-gray-400 italic block truncate" title={u.deletionReason || 'Direct admin soft-delete'}>
-                              {u.deletionReason || 'Direct admin soft-delete'}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                              SOFT DELETED
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                onClick={() => handleRestoreUser(u.id, u.fullName || u.phoneNumber)}
-                                disabled={actionLoadingId === u.id}
-                                className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                                title="Reactivate devotee account"
-                              >
-                                <UserCheck className="w-3.5 h-3.5" />
-                                <span>Restore Account</span>
-                              </button>
-                              <button
-                                onClick={() => handlePermanentDeleteUser(u.id, u.fullName || u.phoneNumber)}
-                                disabled={actionLoadingId === u.id}
-                                className="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-600/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                                title="Permanently erase from MySQL database"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Permanent Delete</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          )}
+                    ) : (
+                      tickets.map(t => {
+                        const statusBg =
+                          t.status === 'OPEN' ? 'bg-amber-950/60 text-amber-300 border-amber-800/40' :
+                            t.status === 'IN_PROGRESS' ? 'bg-sky-950/60 text-sky-300 border-sky-800/40' :
+                              t.status === 'RESOLVED' ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/40' :
+                                'bg-neutral-800 text-gray-400 border-neutral-700';
 
-          {/* TAB 9: DASHBOARD OVERVIEW */}
-          {activeTab === 'dashboard' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
-                  <p className="text-xs text-gray-400 font-medium">Registered App Users</p>
-                  <p className="text-2xl font-bold text-gray-100 mt-1">{users.length}</p>
-                  <span className="text-[10px] text-emerald-400 font-semibold">Real MySQL app_users</span>
-                </div>
-                <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
-                  <p className="text-xs text-gray-400 font-medium">Active Categories</p>
-                  <p className="text-2xl font-bold text-[#FFB300] mt-1">{stats?.activeCategories ?? categories.length ?? 0}</p>
-                  <span className="text-[10px] text-emerald-400 font-semibold">Strict server-side paginated</span>
-                </div>
-                <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
-                  <p className="text-xs text-gray-400 font-medium">Languages in DB</p>
-                  <p className="text-2xl font-bold text-emerald-400 mt-1">{stats?.totalLanguages ?? languages.length ?? 0}</p>
-                  <span className="text-[10px] text-emerald-400 font-semibold">Active configured languages</span>
-                </div>
-                <div className="bg-[#1E1E1E] p-4 rounded-xl border border-[#2C2C2C]">
-                  <p className="text-xs text-gray-400 font-medium">Recorded Audit Logs</p>
-                  <p className="text-2xl font-bold text-orange-400 mt-1">{auditLogs.length}</p>
-                  <span className="text-[10px] text-orange-400 font-semibold">Tamper-evident log trail</span>
-                </div>
-              </div>
-            </div>
-          )}
+                        const priorityBg =
+                          t.priority === 'URGENT' ? 'text-rose-400 font-bold' :
+                            t.priority === 'HIGH' ? 'text-orange-400 font-semibold' :
+                              'text-gray-400';
 
-          {/* TAB 10: ADMIN PROFILE */}
-          {activeTab === 'profile' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <h2 className="text-base font-bold text-gray-100 flex items-center gap-2">
-                  <User className="w-5 h-5 text-orange-400" />
-                  <span>Master Administrator Profile</span>
-                </h2>
-                <form onSubmit={handleUpdateProfile} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-gray-400 uppercase mb-1">Email (Identity)</label>
-                    <input
-                      type="text"
-                      value={adminProfile.email}
-                      disabled
-                      className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-400 cursor-not-allowed font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-gray-300 uppercase mb-1">Full Name</label>
-                    <input
-                      type="text"
-                      value={editFullName}
-                      onChange={(e) => setEditFullName(e.target.value)}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="bg-[#D84315] hover:bg-[#BF360C] text-white px-4 py-2 rounded-lg font-semibold transition"
-                  >
-                    Save Profile Changes
-                  </button>
-                </form>
-              </div>
-
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <h2 className="text-base font-bold text-gray-100 flex items-center gap-2">
-                  <Key className="w-5 h-5 text-emerald-400" />
-                  <span>Rotate Password (Bcrypt Salt 12)</span>
-                </h2>
-                <form onSubmit={handleChangePassword} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-gray-300 uppercase mb-1">Current Password</label>
-                    <input
-                      type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      required
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-gray-300 uppercase mb-1">New Password</label>
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      required
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-gray-300 uppercase mb-1">Confirm New Password</label>
-                    <input
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg font-semibold transition"
-                  >
-                    Rotate Password Securely
-                  </button>
-                </form>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: TICKETS MANAGEMENT */}
-          {activeTab === 'tickets' && (
-            <div className="space-y-6">
-              {/* Top Stats Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                <div
-                  onClick={() => { setSelectedTicketFilter('ALL'); loadTickets('ALL'); }}
-                  className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'ALL' ? 'border-[#FFB300] bg-orange-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-gray-400 font-medium">All Tickets</p>
-                    <LifeBuoy className="w-4 h-4 text-gray-400" />
-                  </div>
-                  <p className="text-2xl font-bold text-gray-100 mt-1">{ticketStats.total}</p>
-                  <span className="text-[10px] text-gray-500 font-mono">Total inquiries</span>
-                </div>
-
-                <div
-                  onClick={() => { setSelectedTicketFilter('OPEN'); loadTickets('OPEN'); }}
-                  className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'OPEN' ? 'border-amber-500 bg-amber-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-amber-400 font-medium">Open Tickets</p>
-                    <Clock className="w-4 h-4 text-amber-400" />
-                  </div>
-                  <p className="text-2xl font-bold text-amber-400 mt-1">{ticketStats.open}</p>
-                  <span className="text-[10px] text-amber-500 font-semibold">Awaiting reply</span>
-                </div>
-
-                <div
-                  onClick={() => { setSelectedTicketFilter('IN_PROGRESS'); loadTickets('IN_PROGRESS'); }}
-                  className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'IN_PROGRESS' ? 'border-sky-500 bg-sky-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-sky-400 font-medium">In Progress</p>
-                    <RefreshCw className="w-4 h-4 text-sky-400" />
-                  </div>
-                  <p className="text-2xl font-bold text-sky-400 mt-1">{ticketStats.inProgress}</p>
-                  <span className="text-[10px] text-sky-400 font-mono">Under investigation</span>
-                </div>
-
-                <div
-                  onClick={() => { setSelectedTicketFilter('RESOLVED'); loadTickets('RESOLVED'); }}
-                  className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'RESOLVED' ? 'border-emerald-500 bg-emerald-950/20' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-emerald-400 font-medium">Resolved</p>
-                    <CheckCircle className="w-4 h-4 text-emerald-400" />
-                  </div>
-                  <p className="text-2xl font-bold text-emerald-400 mt-1">{ticketStats.resolved}</p>
-                  <span className="text-[10px] text-emerald-400 font-mono">Addressed by team</span>
-                </div>
-
-                <div
-                  onClick={() => { setSelectedTicketFilter('CLOSED'); loadTickets('CLOSED'); }}
-                  className={`cursor-pointer bg-[#1E1E1E] p-4 rounded-xl border transition ${selectedTicketFilter === 'CLOSED' ? 'border-gray-500 bg-neutral-900' : 'border-[#2C2C2C] hover:border-neutral-600'}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-gray-400 font-medium">Closed</p>
-                    <Archive className="w-4 h-4 text-gray-400" />
-                  </div>
-                  <p className="text-2xl font-bold text-gray-400 mt-1">{ticketStats.closed}</p>
-                  <span className="text-[10px] text-gray-500 font-mono">Archived tickets</span>
-                </div>
-              </div>
-
-              {/* Tickets Table / List */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
-                <div className="p-4 border-b border-[#2C2C2C] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-gray-100 flex items-center gap-2">
-                      <LifeBuoy className="w-4 h-4 text-orange-400" />
-                      <span>Devotee Support Inquiries & Tickets</span>
-                    </h2>
-                    <p className="text-[11px] text-gray-400">
-                      Dynamically fetched from MySQL <code className="text-amber-400 font-mono">support_tickets</code> table via API.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => loadTickets(selectedTicketFilter)}
-                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-orange-400" />
-                      <span>Refresh</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs text-gray-300">
-                    <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
-                      <tr>
-                        <th className="px-5 py-3">Ticket ID</th>
-                        <th className="px-5 py-3">Devotee / Raised By</th>
-                        <th className="px-5 py-3">Subject & Category</th>
-                        <th className="px-5 py-3">Priority</th>
-                        <th className="px-5 py-3">Status</th>
-                        <th className="px-5 py-3">Created</th>
-                        <th className="px-5 py-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#2C2C2C]">
-                      {tickets.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="px-6 py-12 text-center text-gray-400">
-                            <LifeBuoy className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
-                            <p className="text-sm font-semibold">No tickets found</p>
-                            <p className="text-xs text-gray-500 mt-1">There are no inquiries matching the selected filter.</p>
-                          </td>
-                        </tr>
-                      ) : (
-                        tickets.map(t => {
-                          const statusBg =
-                            t.status === 'OPEN' ? 'bg-amber-950/60 text-amber-300 border-amber-800/40' :
-                              t.status === 'IN_PROGRESS' ? 'bg-sky-950/60 text-sky-300 border-sky-800/40' :
-                                t.status === 'RESOLVED' ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/40' :
-                                  'bg-neutral-800 text-gray-400 border-neutral-700';
-
-                          const priorityBg =
-                            t.priority === 'URGENT' ? 'text-rose-400 font-bold' :
-                              t.priority === 'HIGH' ? 'text-orange-400 font-semibold' :
-                                'text-gray-400';
-
-                          return (
-                            <tr key={t.id} className="hover:bg-neutral-800/40 transition">
-                              <td className="px-5 py-3.5 font-mono text-orange-400 font-bold whitespace-nowrap">
-                                {t.ticket_number}
-                              </td>
-                              <td className="px-5 py-3.5">
-                                <div className="font-semibold text-gray-100">{t.user_name}</div>
-                                <div className="text-[11px] text-gray-400 flex items-center gap-1.5 mt-0.5">
-                                  <span>{t.user_phone || 'No phone'}</span>
-                                  {t.user_email && <span>• {t.user_email}</span>}
-                                </div>
-                                <span className="inline-block mt-1 text-[9px] uppercase px-1.5 py-0.5 rounded bg-neutral-800 text-gray-400 border border-neutral-700 font-mono">
-                                  {t.user_role || 'DEVOTEE'}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 max-w-md">
-                                <div className="font-semibold text-gray-200 line-clamp-1">{t.subject}</div>
-                                <div className="text-[11px] text-gray-400 line-clamp-1 mt-0.5">{t.message}</div>
-                                <span className="inline-block mt-1 text-[10px] text-amber-400 font-mono">
-                                  Category: {t.category || 'GENERAL'}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 whitespace-nowrap font-mono text-[11px]">
-                                <span className={priorityBg}>{t.priority || 'MEDIUM'}</span>
-                              </td>
-                              <td className="px-5 py-3.5 whitespace-nowrap">
-                                <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${statusBg}`}>
-                                  {t.status}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 text-gray-400 whitespace-nowrap text-[11px]">
-                                {new Date(t.created_at).toLocaleDateString()}
-                              </td>
-                              <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                                <div className="flex items-center justify-end gap-2">
-                                  <button
-                                    onClick={() => {
-                                      setSelectedTicket(t);
-                                      setTicketReplyText(t.admin_response || '');
-                                      setIsTicketModalOpen(true);
-                                    }}
-                                    className="px-3 py-1.5 bg-[#FFB300]/15 hover:bg-[#FFB300]/25 text-[#FFB300] border border-[#FFB300]/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                    <span>View & Reply</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handleDeleteTicket(t.id)}
-                                    className="p-1.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 border border-rose-600/30 rounded-lg transition"
-                                    title="Delete Ticket"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: GODS & GODDESSES (DEITIES) MANAGEMENT */}
-          {activeTab === 'gods' && (
-            <div className="space-y-6">
-              {/* Header Card */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 shadow-xl">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-lg font-bold text-[#FFB300] flex items-center gap-2">
-                      <Sparkles className="w-5 h-5 text-amber-400" />
-                      <span>Gods & Goddesses Sanctum Management</span>
-                    </h2>
-                    <p className="text-xs text-gray-400 mt-1">
-                      Manage holy Deities, Avatars, Moola Mantras, Vahanas, and sacred shrines displayed in Saranam Ayyappa Web & Mobile apps.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={loadDeities}
-                      className="px-3.5 py-2 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Refresh</span>
-                    </button>
-                    <button
-                      onClick={handleOpenCreateDeity}
-                      className="px-4 py-2 bg-gradient-to-r from-[#D84315] to-[#BF360C] hover:from-[#BF360C] hover:to-[#A32F09] text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-lg shadow-orange-950 transition"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Add New Deity</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick Summary Badges */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-                  <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3">
-                    <span className="text-[11px] text-gray-400 uppercase tracking-wider block font-medium">Total Deities</span>
-                    <strong className="text-xl font-bold text-amber-400">{deities.length}</strong>
-                  </div>
-                  <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3">
-                    <span className="text-[11px] text-gray-400 uppercase tracking-wider block font-medium">Gods</span>
-                    <strong className="text-xl font-bold text-orange-400">
-                      {deities.filter(d => d.category === 'God').length}
-                    </strong>
-                  </div>
-                  <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3">
-                    <span className="text-[11px] text-gray-400 uppercase tracking-wider block font-medium">Goddesses</span>
-                    <strong className="text-xl font-bold text-rose-400">
-                      {deities.filter(d => d.category === 'Goddess').length}
-                    </strong>
-                  </div>
-                  <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3">
-                    <span className="text-[11px] text-gray-400 uppercase tracking-wider block font-medium">Active in Portal</span>
-                    <strong className="text-xl font-bold text-emerald-400">
-                      {deities.filter(d => d.isActive).length}
-                    </strong>
-                  </div>
-                </div>
-
-                {/* Filter and Search Bar */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-5 pt-4 border-t border-[#2C2C2C]">
-                  {/* Category Pills */}
-                  <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-                    {['ALL', 'God', 'Goddess', 'Avatar', 'Cosmic Form'].map(cat => (
-                      <button
-                        key={cat}
-                        onClick={() => setDeityCategoryFilter(cat)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${deityCategoryFilter === cat
-                          ? 'bg-[#FFB300] text-black shadow-md'
-                          : 'bg-[#141414] text-gray-400 hover:text-white border border-[#2C2C2C]'
-                          }`}
-                      >
-                        {cat === 'ALL' ? 'All Deities' : cat}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Search Input */}
-                  <div className="relative w-full sm:w-72">
-                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-500" />
-                    <input
-                      type="text"
-                      placeholder="Search deity, mantra, temple..."
-                      value={deitySearch}
-                      onChange={(e) => setDeitySearch(e.target.value)}
-                      className="w-full pl-9 pr-3 py-1.5 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Deity Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {deities
-                  .filter(deity => {
-                    if (deityCategoryFilter !== 'ALL' && deity.category !== deityCategoryFilter) return false;
-                    if (deitySearch.trim()) {
-                      const q = deitySearch.toLowerCase();
-                      const matchName = deity.name?.toLowerCase().includes(q);
-                      const matchAlt = deity.alternateName?.toLowerCase().includes(q);
-                      const matchMantra = deity.moolaMantra?.toLowerCase().includes(q);
-                      const matchTemple = deity.primaryTemple?.toLowerCase().includes(q);
-                      return matchName || matchAlt || matchMantra || matchTemple;
-                    }
-                    return true;
-                  })
-                  .map((deity) => (
-                    <div
-                      key={deity.id}
-                      className={`bg-[#1E1E1E] rounded-xl border transition-all duration-200 hover:shadow-2xl flex flex-col justify-between overflow-hidden ${deity.isActive
-                        ? 'border-[#2C2C2C] hover:border-[#FFB300]/60'
-                        : 'border-red-900/30 opacity-75'
-                        }`}
-                    >
-                      {/* Card Banner Image or Header */}
-                      <div className="relative h-32 bg-gradient-to-br from-[#121212] to-[#252525] border-b border-[#2C2C2C] overflow-hidden">
-                        {deity.imageUrl ? (
-                          <img
-                            src={resolveDeityImageUrl(deity.imageUrl)}
-                            alt={deity.name}
-                            className="w-full h-full object-cover opacity-85 hover:opacity-100 transition duration-300"
-                            onError={(e: any) => {
-                              const target = e.currentTarget;
-                              if (!target.src.includes('saranamayyappa.in') && !target.src.startsWith('data:')) {
-                                target.src = `https://saranamayyappa.in${deity.imageUrl?.startsWith('/') ? '' : '/'}${deity.imageUrl}`;
-                              } else {
-                                target.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
-                              }
-                            }}
-                          />
-                        ) : null}
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#1E1E1E] via-transparent to-transparent" />
-
-                        {/* Top Badges */}
-                        <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${deity.category === 'Goddess'
-                              ? 'bg-rose-950/80 text-rose-300 border border-rose-800/40'
-                              : deity.category === 'Avatar'
-                                ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-800/40'
-                                : 'bg-amber-950/80 text-amber-300 border border-amber-800/40'
-                              }`}
-                          >
-                            {deity.category}
-                          </span>
-
-                          <button
-                            onClick={() => handleToggleDeityStatus(deity)}
-                            title={deity.isActive ? 'Active in Portal' : 'Inactive'}
-                            className={`px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 transition ${deity.isActive
-                              ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-700/50'
-                              : 'bg-gray-800 text-gray-400 border border-gray-700'
-                              }`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${deity.isActive ? 'bg-emerald-400 animate-pulse' : 'bg-gray-500'}`} />
-                            {deity.isActive ? 'Active' : 'Hidden'}
-                          </button>
-                        </div>
-
-                        {/* Title Overlay */}
-                        <div className="absolute bottom-2 left-3 right-3">
-                          <h3 className="text-base font-bold text-gray-100 drop-shadow flex items-center gap-1.5">
-                            <span>{(deity as any).translations?.[selectedLang]?.name || deity.name}</span>
-                          </h3>
-                          {((deity as any).translations?.[selectedLang]?.alternateName || deity.alternateName) && (
-                            <p className="text-[11px] text-amber-300/90 font-medium truncate">
-                              {(deity as any).translations?.[selectedLang]?.alternateName || deity.alternateName}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Card Body */}
-                      <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          {/* Moola Mantra Box */}
-                          {((deity as any).translations?.[selectedLang]?.moolaMantra || deity.moolaMantra) && (
-                            <div className="bg-[#141414] border border-amber-900/30 rounded-lg p-2.5">
-                              <span className="text-[10px] font-bold text-amber-400 block uppercase tracking-wider">
-                                Sacred Moola Mantra
-                              </span>
-                              <p className="text-xs text-amber-100/90 font-serif italic mt-0.5">
-                                "{(deity as any).translations?.[selectedLang]?.moolaMantra || deity.moolaMantra}"
-                              </p>
-                            </div>
-                          )}
-
-                          {/* Vahana and Kshetram */}
-                          <div className="grid grid-cols-2 gap-2 text-xs">
-                            {((deity as any).translations?.[selectedLang]?.vahana || deity.vahana) && (
-                              <div className="bg-[#161616] border border-[#2C2C2C] rounded p-2">
-                                <span className="text-[10px] text-gray-400 block font-medium">Sacred Vahana</span>
-                                <span className="text-gray-200 font-semibold truncate block mt-0.5">
-                                  {(deity as any).translations?.[selectedLang]?.vahana || deity.vahana}
-                                </span>
-                              </div>
-                            )}
-                            {((deity as any).translations?.[selectedLang]?.primaryTemple || deity.primaryTemple) && (
-                              <div className="bg-[#161616] border border-[#2C2C2C] rounded p-2">
-                                <span className="text-[10px] text-gray-400 block font-medium">Primary Kshetram</span>
-                                <span className="text-gray-200 font-semibold truncate block mt-0.5" title={(deity as any).translations?.[selectedLang]?.primaryTemple || deity.primaryTemple}>
-                                  {(deity as any).translations?.[selectedLang]?.primaryTemple || deity.primaryTemple}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Description */}
-                          {((deity as any).translations?.[selectedLang]?.description || deity.description) && (
-                            <p className="text-[11px] text-gray-400 leading-relaxed line-clamp-2">
-                              {(deity as any).translations?.[selectedLang]?.description || deity.description}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Card Actions */}
-                        <div className="pt-3 border-t border-[#2C2C2C] flex items-center justify-between">
-                          <span className="text-[11px] text-gray-500 font-mono">
-                            Order #{deity.displayOrder || 1}
-                          </span>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleOpenEditDeity(deity)}
-                              className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-amber-500/50 rounded text-xs font-semibold text-gray-300 hover:text-amber-400 flex items-center gap-1 transition"
-                            >
-                              <Edit className="w-3 h-3 text-amber-400" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              onClick={() => handleDeleteDeity(deity.id)}
-                              className="p-1 hover:bg-red-950/40 border border-transparent hover:border-red-800/40 rounded text-gray-400 hover:text-red-400 transition"
-                              title="Delete Deity"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-
-              {/* Empty State */}
-              {deities.length === 0 && (
-                <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-12 text-center">
-                  <Sparkles className="w-12 h-12 text-amber-400/50 mx-auto mb-3" />
-                  <h3 className="text-base font-bold text-gray-200">No Deities Found</h3>
-                  <p className="text-xs text-gray-400 mt-1 max-w-md mx-auto">
-                    Click "Add New Deity" above to register and consecrate a holy shrine deity entry.
-                  </p>
-                </div>
-              )}
-
-              {/* CREATE / EDIT DEITY MODAL */}
-              {isDeityModalOpen && editingDeity && (
-                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-                  <div className="bg-[#1E1E1E] border border-[#FFB300]/40 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 my-8">
-                    <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
-                      <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-amber-400" />
-                        <span>{editingDeity.id ? 'Edit Deity Details' : 'Register New Deity'}</span>
-                      </h3>
-                      <button
-                        onClick={() => { setIsDeityModalOpen(false); setEditingDeity(null); }}
-                        className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-[#252525] transition"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <form onSubmit={handleSaveDeity} className="space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Deity Name <span className="text-red-400">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="e.g. Lord Ayyappa"
-                            value={editingDeity.name || ''}
-                            onChange={(e) => setEditingDeity({ ...editingDeity, name: e.target.value })}
-                            className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Alternate Name / Titles
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Dharma Sastha / Manikanta Swamy"
-                            value={editingDeity.alternateName || ''}
-                            onChange={(e) => setEditingDeity({ ...editingDeity, alternateName: e.target.value })}
-                            className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Category / Form
-                          </label>
-                          <select
-                            value={editingDeity.category || 'God'}
-                            onChange={(e) => setEditingDeity({ ...editingDeity, category: e.target.value })}
-                            className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-amber-400 focus:outline-none focus:border-[#FFB300]"
-                          >
-                            <option value="God">God (Deva)</option>
-                            <option value="Goddess">Goddess (Devi / Shakthi)</option>
-                            <option value="Avatar">Avatar</option>
-                            <option value="Cosmic Form">Cosmic Form</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Sacred Vahana (Vehicle)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Tiger, Mouse, Garuda, Nandi"
-                            value={editingDeity.vahana || ''}
-                            onChange={(e) => setEditingDeity({ ...editingDeity, vahana: e.target.value })}
-                            className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-xs font-semibold text-gray-300 block mb-1">
-                            Display Order
-                          </label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={editingDeity.displayOrder || 1}
-                            onChange={(e) => setEditingDeity({ ...editingDeity, displayOrder: parseInt(e.target.value, 10) || 1 })}
-                            className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-semibold text-gray-300 block mb-1">
-                          Primary Moola Mantra
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Om Swamiye Saranam Ayyappa"
-                          value={editingDeity.moolaMantra || ''}
-                          onChange={(e) => setEditingDeity({ ...editingDeity, moolaMantra: e.target.value })}
-                          className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-amber-300 font-serif focus:outline-none focus:border-[#FFB300]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-semibold text-gray-300 block mb-1">
-                          Primary Kshetram / Temple
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Sabarimala Sri Ayyappa Temple"
-                          value={editingDeity.primaryTemple || ''}
-                          onChange={(e) => setEditingDeity({ ...editingDeity, primaryTemple: e.target.value })}
-                          className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                        />
-                      </div>
-
-                      {/* Deity Banner / Image File Upload with Preview */}
-                      <div>
-                        <label className="text-xs font-semibold text-gray-300 block mb-1 flex items-center justify-between">
-                          <span className="flex items-center gap-1.5">
-                            <ImageIcon className="w-3.5 h-3.5 text-orange-400" />
-                            <span>Banner / Deity Image</span>
-                          </span>
-                          <span className="text-[10px] text-gray-400 font-normal">Supports PNG, JPG, WebP file upload</span>
-                        </label>
-
-                        <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 flex flex-col sm:flex-row items-center gap-4">
-                          {/* Image Preview Box */}
-                          <div className="w-24 h-24 rounded-lg bg-[#1E1E1E] border border-[#333] overflow-hidden flex-shrink-0 flex items-center justify-center relative shadow-inner">
-                            {editingDeity.imageUrl ? (
-                              <img
-                                src={resolveDeityImageUrl(editingDeity.imageUrl)}
-                                alt="Deity Preview"
-                                className="w-full h-full object-cover"
-                                onError={(e: any) => {
-                                  const target = e.currentTarget;
-                                  if (!target.src.includes('saranamayyappa.in') && !target.src.startsWith('data:')) {
-                                    target.src = `https://saranamayyappa.in${editingDeity.imageUrl?.startsWith('/') ? '' : '/'}${editingDeity.imageUrl}`;
-                                  } else {
-                                    target.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
-                                  }
-                                }}
-                              />
-                            ) : (
-                              <div className="text-center text-gray-500 p-2">
-                                <ImageIcon className="w-6 h-6 mx-auto mb-1 text-gray-600" />
-                                <span className="text-[10px] block">No Image</span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Upload Actions */}
-                          <div className="flex-1 space-y-2 w-full">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <label className="cursor-pointer px-3.5 py-1.5 bg-[#D84315] hover:bg-[#BF360C] text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-orange-950/40 transition">
-                                <Upload className="w-3.5 h-3.5" />
-                                <span>Upload Image File</span>
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  onChange={handleDeityImageFileUpload}
-                                  className="hidden"
-                                />
-                              </label>
-
-                              {editingDeity.imageUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingDeity({ ...editingDeity, imageUrl: '' })}
-                                  className="px-2.5 py-1.5 bg-red-950/60 hover:bg-red-900 border border-red-800/40 text-red-300 rounded-lg text-xs font-medium flex items-center gap-1 transition"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Remove</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Direct URL / Path field fallback */}
-                            <div className="pt-1">
-                              <span className="text-[10px] text-gray-400 block mb-0.5">Or Direct URL / Path:</span>
-                              <input
-                                type="text"
-                                placeholder="https://... or /images/..."
-                                value={editingDeity.imageUrl?.startsWith('data:') ? '[New Uploaded Image File Selected]' : (editingDeity.imageUrl || '')}
-                                onChange={(e) => setEditingDeity({ ...editingDeity, imageUrl: e.target.value })}
-                                className="w-full px-2.5 py-1 bg-[#1A1A1A] border border-[#2C2C2C] rounded text-[11px] text-gray-200 focus:outline-none focus:border-[#FFB300]"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-semibold text-gray-300 block mb-1">
-                          Description & Spiritual Mahatyam
-                        </label>
-                        <textarea
-                          rows={3}
-                          placeholder="Spiritual significance, lore, and divine attributes..."
-                          value={editingDeity.description || ''}
-                          onChange={(e) => setEditingDeity({ ...editingDeity, description: e.target.value })}
-                          className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <input
-                          type="checkbox"
-                          id="deityIsActive"
-                          checked={editingDeity.isActive !== false}
-                          onChange={(e) => setEditingDeity({ ...editingDeity, isActive: e.target.checked })}
-                          className="rounded border-[#2C2C2C] text-[#FFB300] focus:ring-0 bg-[#141414]"
-                        />
-                        <label htmlFor="deityIsActive" className="text-xs font-medium text-gray-300">
-                          Publish & Display Deity in Saranam Ayyappa Apps
-                        </label>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C2C2C]">
-                        <button
-                          type="button"
-                          onClick={() => { setIsDeityModalOpen(false); setEditingDeity(null); }}
-                          className="px-4 py-2 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 transition"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          className="px-5 py-2 bg-gradient-to-r from-[#D84315] to-[#BF360C] hover:from-[#BF360C] hover:to-[#A32F09] text-white rounded-lg text-xs font-bold shadow-lg shadow-orange-950 transition"
-                        >
-                          Save Deity Entry
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB: TEMPLE TYPES MANAGEMENT (Create, Update, Delete, View) */}
-          {activeTab === 'temple_types' && (
-            <div className="space-y-6">
-              {/* Header Card */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <Landmark className="w-5 h-5 text-orange-400" />
-                      <span>Temple Types & Sanctum Classification</span>
-                    </h2>
-                    <p className="text-xs text-gray-400 mt-1">
-                      Manage dynamic temple classifications (Main Temple, Sub Temple, Multi Temple complex, etc.). Devotees & Dharma Karthas select from these types when registering shrines. Stored dynamically in MySQL <code className="text-amber-400">app_settings</code>.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={loadTempleTypes}
-                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-orange-400" />
-                      <span>Refresh</span>
-                    </button>
-                    <button
-                      onClick={handleOpenCreateTempleType}
-                      className="px-4 py-2 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white rounded-lg text-xs font-bold transition shadow-lg flex items-center gap-2"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Add Temple Type</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Temple Types Grid / Table Card */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs text-gray-300">
-                    <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
-                      <tr>
-                        <th className="px-6 py-3.5">Type Identifier (Code)</th>
-                        <th className="px-6 py-3.5">Display Name</th>
-                        <th className="px-6 py-3.5">Description & Purpose</th>
-                        <th className="px-6 py-3.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#2C2C2C]">
-                      {templeTypes.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="px-6 py-12 text-center text-gray-400">
-                            <Landmark className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
-                            <p className="text-sm font-semibold">No temple types configured</p>
-                            <p className="text-xs text-gray-500 mt-1">Click "Add Temple Type" above to create your first category.</p>
-                          </td>
-                        </tr>
-                      ) : (
-                        templeTypes.map(t => (
+                        return (
                           <tr key={t.id} className="hover:bg-neutral-800/40 transition">
-                            <td className="px-6 py-4">
-                              <span className="font-mono text-xs font-bold text-amber-400 bg-amber-950/40 border border-amber-800/40 px-2.5 py-1 rounded">
-                                {t.id}
+                            <td className="px-5 py-3.5 font-mono text-orange-400 font-bold whitespace-nowrap">
+                              {t.ticket_number}
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <div className="font-semibold text-gray-100">{t.user_name}</div>
+                              <div className="text-[11px] text-gray-400 flex items-center gap-1.5 mt-0.5">
+                                <span>{t.user_phone || 'No phone'}</span>
+                                {t.user_email && <span>• {t.user_email}</span>}
+                              </div>
+                              <span className="inline-block mt-1 text-[9px] uppercase px-1.5 py-0.5 rounded bg-neutral-800 text-gray-400 border border-neutral-700 font-mono">
+                                {t.user_role || 'DEVOTEE'}
                               </span>
                             </td>
-                            <td className="px-6 py-4">
-                              <span className="font-semibold text-sm text-gray-100 flex items-center gap-2">
-                                <span className="text-orange-400">🛕</span>
-                                {t.name}
+                            <td className="px-5 py-3.5 max-w-md">
+                              <div className="font-semibold text-gray-200 line-clamp-1">{t.subject}</div>
+                              <div className="text-[11px] text-gray-400 line-clamp-1 mt-0.5">{t.message}</div>
+                              <span className="inline-block mt-1 text-[10px] text-amber-400 font-mono">
+                                Category: {t.category || 'GENERAL'}
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-gray-400 max-w-md">
-                              {t.description || '—'}
+                            <td className="px-5 py-3.5 whitespace-nowrap font-mono text-[11px]">
+                              <span className={priorityBg}>{t.priority || 'MEDIUM'}</span>
                             </td>
-                            <td className="px-6 py-4 text-right">
+                            <td className="px-5 py-3.5 whitespace-nowrap">
+                              <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${statusBg}`}>
+                                {t.status}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 text-gray-400 whitespace-nowrap text-[11px]">
+                              {new Date(t.created_at).toLocaleDateString()}
+                            </td>
+                            <td className="px-5 py-3.5 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-2">
                                 <button
-                                  onClick={() => handleOpenEditTempleType(t)}
-                                  className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-amber-400 text-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                                  onClick={() => {
+                                    setSelectedTicket(t);
+                                    setTicketReplyText(t.admin_response || '');
+                                    setIsTicketModalOpen(true);
+                                  }}
+                                  className="px-3 py-1.5 bg-[#FFB300]/15 hover:bg-[#FFB300]/25 text-[#FFB300] border border-[#FFB300]/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
                                 >
-                                  <Edit className="w-3.5 h-3.5 text-amber-400" />
-                                  <span>Edit</span>
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View & Reply</span>
                                 </button>
                                 <button
-                                  onClick={() => handleDeleteTempleType(t.id, t.name)}
+                                  onClick={() => handleDeleteTicket(t.id)}
                                   className="p-1.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 border border-rose-600/30 rounded-lg transition"
-                                  title="Delete Temple Type"
+                                  title="Delete Ticket"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: SETTINGS (ONLY MANAGE LOGO, COLORS, TEXT TITLE, DESCRIPTION) */}
-          {activeTab === 'settings' && (
-            <div className="space-y-6">
-              {/* Header Card */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                      <Settings className="w-5 h-5 text-orange-400" />
-                      <span>Platform Settings: Logo, Colors, Title & Description</span>
-                    </h2>
-                    <p className="text-xs text-gray-400 mt-1">
-                      Configure your official sacred emblem, platform name, spiritual motto tagline, meta description, and primary devotional palette. All values are stored directly in MySQL <code className="text-amber-400">app_settings</code>.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleSaveBrandingSettings}
-                    disabled={isSavingSettings}
-                    className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-6 py-2.5 rounded-lg text-xs font-bold transition shadow-lg flex items-center gap-2 flex-shrink-0 disabled:opacity-50"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{isSavingSettings ? 'Saving Settings...' : 'Save All Settings to MySQL'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 1. Official Sacred Logo & Emblem Management */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#2C2C2C] pb-4">
-                  <div>
-                    <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
-                      <ImageIcon className="w-4 h-4 text-orange-400" />
-                      <span>1. Official Sacred Emblem & Logo</span>
-                    </h3>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      Syncs dynamically with Website header, Role Selection screen, Admin portal, and Mobile Application.
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-3 py-1 rounded-full">
-                    ● MySQL Synced
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  {/* Current Active Logo Preview */}
-                  <div className="lg:col-span-4 bg-[#141414] border border-[#2C2C2C] rounded-xl p-5 flex flex-col items-center justify-center text-center">
-                    <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                      Active Portal Emblem
-                    </span>
-                    <div className="relative group w-44 h-44 rounded-2xl bg-black/60 border-2 border-[var(--admin-gold)]/60 flex items-center justify-center p-3 shadow-2xl overflow-hidden">
-                      <img
-                        src={resolveLogoDisplayUrl(appLogoUrl)}
-                        alt="Active Saranam Ayyappa Logo"
-                        className="max-w-full max-h-full object-contain drop-shadow-[0_4px_12px_rgba(255,179,0,0.25)] transition duration-300 group-hover:scale-105"
-                        onError={(e: any) => { console.warn('Active emblem load error:', e.target.src); }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-gray-500 font-mono mt-3 truncate max-w-full">
-                      {appLogoUrl.startsWith('data:') ? 'Base64 Encoded Image Data' : appLogoUrl}
-                    </p>
-                  </div>
-
-                  {/* Upload & Direct URL Controls */}
-                  <div className="lg:col-span-8 space-y-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-300 uppercase mb-2">
-                        Upload New Sacred Emblem / Logo File
-                      </label>
-                      <label className="flex flex-col items-center justify-center border-2 border-dashed border-[#3A3A3A] hover:border-orange-500/80 rounded-xl p-6 bg-[#161616] cursor-pointer transition group">
-                        <Upload className="w-8 h-8 text-orange-400 group-hover:scale-110 transition mb-2" />
-                        <span className="text-xs font-semibold text-gray-200">
-                          Click to browse and upload image
-                        </span>
-                        <span className="text-[11px] text-gray-500 mt-1">
-                          PNG, JPG, or WEBP (Max 5MB) • Instantly stores to database
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleLogoUpload}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="relative flex items-center justify-center my-3">
-                      <div className="border-t border-[#2C2C2C] w-full" />
-                      <span className="bg-[#1E1E1E] px-3 text-[11px] text-gray-500 font-semibold uppercase">Or Set Direct Path</span>
-                      <div className="border-t border-[#2C2C2C] w-full" />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                        Direct Static Image Path / External CDN URL
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={customLogoInput}
-                          onChange={(e) => setCustomLogoInput(e.target.value)}
-                          placeholder="/images/saranam-ayyappa-official-emblem.jpg"
-                          className="flex-1 bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                        />
-                        <button
-                          onClick={() => handleSaveAppLogo()}
-                          disabled={isUpdatingLogo}
-                          className="bg-[#D84315] hover:bg-[#BF360C] disabled:opacity-50 text-white px-5 py-2.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 flex-shrink-0"
-                        >
-                          <Save className="w-4 h-4" />
-                          <span>{isUpdatingLogo ? 'Saving...' : 'Sync Logo'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. Platform Text Title & Description Management */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
-                  <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-orange-400" />
-                    <span>2. Platform Title, Tagline & Meta Description</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => openTranslationModal('branding', 'branding_settings', [
-                      { key: 'title', label: 'Platform Name / Title', value: appTitle },
-                      { key: 'tagline', label: 'Sacred Motto / Tagline', value: appTagline },
-                      { key: 'description', label: 'Platform Devotional Description', value: appDescription }
-                    ], (trans) => {
-                      if (trans.title) setAppTitle(trans.title);
-                      if (trans.tagline) setAppTagline(trans.tagline);
-                      if (trans.description) setAppDescription(trans.description);
-                    })}
-                    className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>✨ Translate (v3)</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      Platform Name / Header Title
-                    </label>
-                    <input
-                      type="text"
-                      value={appTitle}
-                      onChange={(e) => setAppTitle(e.target.value)}
-                      placeholder="e.g. Saranam Ayyappa"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      Sacred Motto / Tagline
-                    </label>
-                    <input
-                      type="text"
-                      value={appTagline}
-                      onChange={(e) => setAppTagline(e.target.value)}
-                      placeholder="e.g. Connect.. Pray.. Serve.."
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Platform Devotional Description & Meta Summary
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={appDescription}
-                    onChange={(e) => setAppDescription(e.target.value)}
-                    placeholder="Enter platform devotional description..."
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-              </div>
-
-              {/* 3. Devotional Theme Colors Management */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2 border-b border-[#2C2C2C] pb-3">
-                  <Palette className="w-4 h-4 text-orange-400" />
-                  <span>3. Platform Devotional Color Palette</span>
-                </h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* Primary Color */}
-                  <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
-                    <label className="block text-[11px] font-semibold text-gray-300 uppercase">
-                      Primary Sacred Green
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={themePrimaryColor}
-                        onChange={(e) => setThemePrimaryColor(e.target.value)}
-                        className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={themePrimaryColor}
-                        onChange={(e) => setThemePrimaryColor(e.target.value)}
-                        className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Secondary Color */}
-                  <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
-                    <label className="block text-[11px] font-semibold text-gray-300 uppercase">
-                      Accent Devotional Gold
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={themeSecondaryColor}
-                        onChange={(e) => setThemeSecondaryColor(e.target.value)}
-                        className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={themeSecondaryColor}
-                        onChange={(e) => setThemeSecondaryColor(e.target.value)}
-                        className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Background Color */}
-                  <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
-                    <label className="block text-[11px] font-semibold text-gray-300 uppercase">
-                      Background Ivory Tone
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={themeBackgroundColor}
-                        onChange={(e) => setThemeBackgroundColor(e.target.value)}
-                        className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={themeBackgroundColor}
-                        onChange={(e) => setThemeBackgroundColor(e.target.value)}
-                        className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Surface / Dark Base Color */}
-                  <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
-                    <label className="block text-[11px] font-semibold text-gray-300 uppercase">
-                      Dark Surface / Console Base
-                    </label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={themeSurfaceColor}
-                        onChange={(e) => setThemeSurfaceColor(e.target.value)}
-                        className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={themeSurfaceColor}
-                        onChange={(e) => setThemeSurfaceColor(e.target.value)}
-                        className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 4. Mobile Application Download Links */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2 border-b border-[#2C2C2C] pb-3">
-                  <Smartphone className="w-4 h-4 text-orange-400" />
-                  <span>4. Mobile Application Store Links</span>
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Google Play Store */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5 flex items-center justify-between">
-                      <span>Google Play Store URL (Android)</span>
-                      <a href={playStoreUrl} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center gap-1 text-[11px] font-normal lowercase">
-                        <span>test link</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </label>
-                    <input
-                      type="url"
-                      value={playStoreUrl}
-                      onChange={(e) => setPlayStoreUrl(e.target.value)}
-                      placeholder="https://play.google.com/store/apps/details?id=com.saranamayyappa.app"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                    <p className="text-[10px] text-gray-500 mt-1">
-                      Targeted by the footer &quot;Get it on Google Play&quot; download badge.
-                    </p>
-                  </div>
-
-                  {/* Apple App Store */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5 flex items-center justify-between">
-                      <span>Apple App Store URL (iOS)</span>
-                      <a href={appStoreUrl} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center gap-1 text-[11px] font-normal lowercase">
-                        <span>test link</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </label>
-                    <input
-                      type="url"
-                      value={appStoreUrl}
-                      onChange={(e) => setAppStoreUrl(e.target.value)}
-                      placeholder="https://apps.apple.com/app/saranam-ayyappa/id123456789"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                    <p className="text-[10px] text-gray-500 mt-1">
-                      Targeted by the footer &quot;Download on the App Store&quot; badge.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* 5. Official Social Media & Community Handles */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2 border-b border-[#2C2C2C] pb-3">
-                  <Share2 className="w-4 h-4 text-orange-400" />
-                  <span>5. Official Devotional Social Media & Channel Links</span>
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {/* YouTube */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      YouTube Devotional Channel
-                    </label>
-                    <input
-                      type="url"
-                      value={socialYoutubeUrl}
-                      onChange={(e) => setSocialYoutubeUrl(e.target.value)}
-                      placeholder="https://www.youtube.com/@SaranamAyyappaOfficial"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                  </div>
-
-                  {/* Telegram */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      Telegram Devotee Satsang Group
-                    </label>
-                    <input
-                      type="url"
-                      value={socialTelegramUrl}
-                      onChange={(e) => setSocialTelegramUrl(e.target.value)}
-                      placeholder="https://t.me/saranam_ayyappa_satsang"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                  </div>
-
-                  {/* WhatsApp Channel */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      WhatsApp Updates Channel
-                    </label>
-                    <input
-                      type="url"
-                      value={socialWhatsappUrl}
-                      onChange={(e) => setSocialWhatsappUrl(e.target.value)}
-                      placeholder="https://whatsapp.com/channel/saranamayyappa"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                  </div>
-
-                  {/* Instagram */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      Instagram Devotional Profile
-                    </label>
-                    <input
-                      type="url"
-                      value={socialInstagramUrl}
-                      onChange={(e) => setSocialInstagramUrl(e.target.value)}
-                      placeholder="https://www.instagram.com/saranamayyappa_official"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                  </div>
-
-                  {/* Facebook */}
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                      Facebook Community Page
-                    </label>
-                    <input
-                      type="url"
-                      value={socialFacebookUrl}
-                      onChange={(e) => setSocialFacebookUrl(e.target.value)}
-                      placeholder="https://www.facebook.com/saranamayyappaportal"
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 6. Devotional Announcement Ticker */}
-              <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
-                  <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
-                    <BellRing className="w-4 h-4 text-orange-400" />
-                    <span>6. Devotional Announcement Ticker</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => openTranslationModal('ticker', 'announcement_ticker', [
-                      { key: 'ticker', label: 'Announcement Ticker Text', value: tickerText }
-                    ], (trans) => {
-                      if (trans.ticker) setTickerText(trans.ticker);
-                    })}
-                    className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>✨ Translate (v3)</span>
-                  </button>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Live Scrolling Announcement Text (Devotee Apps &amp; Web Header)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={tickerText}
-                      onChange={(e) => setTickerText(e.target.value)}
-                      placeholder="e.g. స్వామియే శరణం అయ్యప్ప! శబరిమల మండల పూజ దర్శన సమయాలు ప్రారంభమైనవి..."
-                      className="flex-1 bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveTicker}
-                      className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 flex-shrink-0"
-                    >
-                      <Save className="w-4 h-4" />
-                      <span>Save Ticker</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Save Action Button */}
-              <div className="flex justify-end pt-2">
-                <button
-                  onClick={handleSaveBrandingSettings}
-                  disabled={isSavingSettings}
-                  className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-8 py-3 rounded-lg text-xs font-bold transition shadow-xl flex items-center gap-2 disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{isSavingSettings ? 'Saving Settings...' : 'Save Settings to MySQL Database'}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 12: AUDIT LOGS */}
-          {activeTab === 'audit' && (
-            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
-              <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-gray-100">Tamper-Evident Admin Audit Trail</h2>
-                  <p className="text-xs text-gray-400">All administrative operations recorded in MySQL `admin_audit_logs`.</p>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-gray-300">
-                  <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
-                    <tr>
-                      <th className="px-6 py-3">Timestamp</th>
-                      <th className="px-6 py-3">Admin</th>
-                      <th className="px-6 py-3">Action</th>
-                      <th className="px-6 py-3">Target</th>
-                      <th className="px-6 py-3">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#2C2C2C]">
-                    {auditLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="px-6 py-12 text-center text-gray-400">
-                          <Database className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
-                          <p className="text-sm font-semibold">No audit logs recorded in database yet</p>
-                          <p className="text-xs text-gray-500 mt-1">Actions performed by administrators will appear here in chronological order.</p>
-                        </td>
-                      </tr>
-                    ) : (
-                      auditLogs.map(log => (
-                        <tr key={log.id} className="hover:bg-neutral-800/40">
-                          <td className="px-6 py-4 font-mono text-gray-500 whitespace-nowrap">{new Date(log.createdAt).toLocaleString()}</td>
-                          <td className="px-6 py-4 font-semibold text-gray-200">{log.admin?.fullName || 'System Master'}</td>
-                          <td className="px-6 py-4 font-mono text-orange-400">{log.action}</td>
-                          <td className="px-6 py-4">{log.targetType} {log.targetId ? `#${log.targetId}` : ''}</td>
-                          <td className="px-6 py-4 text-gray-400 max-w-xs truncate">{log.detailsJson || '—'}</td>
-                        </tr>
-                      )))}
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
-        </div>
-      </main>
+          </div>
+        )}
 
-      {/* In-page views active: floating modals replaced with in-page pageMode views */}
+        {/* TAB: GODS & GODDESSES (DEITIES) MANAGEMENT */}
+        {activeTab === 'gods' && (
+          <div className="space-y-6">
+            {!(isDeityModalOpen && editingDeity) && !viewingDeity && (
+              <>
+                {/* Header Card */}
+                <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 shadow-xl">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-[#FFB300] flex items-center gap-2">
+                        <Sparkles className="w-5 h-5 text-amber-400" />
+                        <span>God & Goddess Management</span>
+                      </h2>
+                      <p className="text-xs text-gray-400 mt-1">
+                        Manage Deities displayed in Saranam Ayyappa Web & Mobile apps.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => loadDeities()}
+                        className="px-3.5 py-2 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Refresh</span>
+                      </button>
+                      <button
+                        onClick={handleOpenCreateDeity}
+                        className="px-4 py-2 bg-gradient-to-r from-[#D84315] to-[#BF360C] hover:from-[#BF360C] hover:to-[#A32F09] text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-lg shadow-orange-950 transition"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add New Deity</span>
+                      </button>
+                    </div>
+                  </div>
 
-      {/* Modal Dialog for Language Create / Edit */}
-      {isLangModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-              <Globe className="w-5 h-5 text-orange-400" />
-              <span>{editingLangId ? 'Edit Language' : 'Create New Language'}</span>
-            </h3>
+                  {/* Filter and Search Bar */}
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-5 pt-4 border-t border-[#2C2C2C]">
+                    {/* Category Pills (Dynamic from Backend) */}
+                    <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                      {['ALL', ...deityCategories].map(cat => (
+                        <button
+                          key={cat}
+                          onClick={() => {
+                            setDeityCategoryFilter(cat);
+                            setDeityPage(1);
+                            loadDeities(selectedLang, 1, deityLimit, deitySearch, cat);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${deityCategoryFilter === cat
+                            ? 'bg-[#FFB300] text-black shadow-md'
+                            : 'bg-[#141414] text-gray-400 hover:text-white border border-[#2C2C2C]'
+                            }`}
+                        >
+                          {cat === 'ALL' ? 'All Deities' : cat}
+                        </button>
+                      ))}
+                    </div>
 
-            <div className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1">Language Name</label>
-                <input
-                  type="text"
-                  value={langName}
-                  onChange={(e) => setLangName(e.target.value)}
-                  placeholder="e.g. Telugu"
-                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                />
+                    {/* Search Input */}
+                    <div className="relative w-full sm:w-72">
+                      <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-500" />
+                      <input
+                        type="text"
+                        placeholder="Search deity..."
+                        value={deitySearch}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDeitySearch(val);
+                          setDeityPage(1);
+                          loadDeities(selectedLang, 1, deityLimit, val, deityCategoryFilter);
+                        }}
+                        className="w-full pl-9 pr-3 py-1.5 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bulk Action Bar */}
+                {selectedDeityIds.length > 0 && (
+                  <div className="bg-rose-950/30 border border-rose-800/40 rounded-xl px-4 py-2.5 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-rose-200">
+                      {selectedDeityIds.length} deity record{selectedDeityIds.length > 1 ? 's' : ''} selected
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDeityIds([])}
+                        className="px-3 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs text-gray-300 transition"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          for (const id of selectedDeityIds) {
+                            await handleDeleteDeity(id);
+                          }
+                          setSelectedDeityIds([]);
+                        }}
+                        className="px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Selected</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Deity Table */}
+                {deities.length > 0 && (
+                  <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden shadow-xl">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#141414] border-b border-[#2C2C2C] text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
+                            <th className="py-3 px-4 w-10">
+                              <input
+                                type="checkbox"
+                                checked={deities.length > 0 && deities.every((d) => selectedDeityIds.includes(d.id))}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedDeityIds(deities.map((d) => d.id));
+                                  } else {
+                                    setSelectedDeityIds([]);
+                                  }
+                                }}
+                                className="w-4 h-4 rounded border-[#2C2C2C] accent-[#FFB300] cursor-pointer"
+                              />
+                            </th>
+                            <th className="py-3 px-4">Deity</th>
+                            <th className="py-3 px-4">God / Goddess Type</th>
+                            <th className="py-3 px-4">Devotional Services</th>
+                            <th className="py-3 px-4">Description</th>
+                            <th className="py-3 px-4">Order</th>
+                            <th className="py-3 px-4">Status</th>
+                            <th className="py-3 px-4 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#2C2C2C] text-xs">
+                          {deities.map((deity) => {
+                            const isSelected = selectedDeityIds.includes(deity.id);
+                            return (
+                              <tr
+                                key={deity.id}
+                                className={`hover:bg-[#252525]/60 transition ${isSelected ? 'bg-[#FFB300]/5' : ''}`}
+                              >
+                                <td className="py-3 px-4">
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedDeityIds((prev) => [...prev, deity.id]);
+                                      } else {
+                                        setSelectedDeityIds((prev) => prev.filter((id) => id !== deity.id));
+                                      }
+                                    }}
+                                    className="w-4 h-4 rounded border-[#2C2C2C] accent-[#FFB300] cursor-pointer"
+                                  />
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="relative group/deityart w-10 h-10 rounded-lg border border-[#2C2C2C] bg-[#141414] overflow-hidden flex items-center justify-center flex-shrink-0">
+                                      <ImageIcon className="w-4 h-4 text-amber-400/60" />
+                                      {deity.imageUrl && (
+                                        <img
+                                          src={resolveDeityImageUrl(deity.imageUrl)}
+                                          alt={deity.name}
+                                          className="absolute inset-0 w-full h-full object-cover"
+                                          onError={(e) => {
+                                            (e.target as HTMLImageElement).style.display = 'none';
+                                          }}
+                                        />
+                                      )}
+                                      <label
+                                        className="absolute inset-0 bg-black/75 opacity-0 group-hover/deityart:opacity-100 flex items-center justify-center cursor-pointer transition"
+                                        title="Upload / Change Deity Image"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <Upload className="w-3.5 h-3.5 text-amber-400" />
+                                        <input
+                                          type="file"
+                                          accept="image/png, image/jpeg, image/webp"
+                                          onChange={(e) => handleQuickDeityImageUpload(deity, e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                    </div>
+                                    <div className="font-bold text-gray-100 truncate">{deity.name}</div>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4">
+                                  {deity.deityType ? (
+                                    <span className="px-2 py-0.5 rounded bg-[#141414] border border-emerald-800/40 text-[11px] text-emerald-300 font-semibold">
+                                      {deity.deityType}
+                                    </span>
+                                  ) : (
+                                    <span className="text-gray-500 text-[11px]">—</span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {(() => {
+                                      const assigned = (Array.isArray(deity.devotionalServices) && deity.devotionalServices.length > 0)
+                                        ? deity.devotionalServices
+                                        : (Array.isArray(deity.linkedCategoryIds) ? deity.linkedCategoryIds : []);
+                                      if (assigned.length === 0) {
+                                        return <span className="text-gray-500 text-[11px]">—</span>;
+                                      }
+                                      return assigned.map((sId: string) => {
+                                        const match = devotionalServices.find((s: any) => String(s.serviceId || s.id || '').toLowerCase() === String(sId).toLowerCase());
+                                        return (
+                                          <span key={sId} className="px-2 py-0.5 rounded bg-[#141414] border border-amber-500/30 text-[11px] text-amber-300 font-semibold">
+                                            {match?.title || sId}
+                                          </span>
+                                        );
+                                      });
+                                    })()}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-gray-300 max-w-xs truncate">
+                                  {deity.description || '—'}
+                                </td>
+                                <td className="py-3 px-4 font-mono text-gray-400">
+                                  #{deity.displayOrder || 1}
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${deity.isActive
+                                    ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/40'
+                                    : 'bg-gray-800 text-gray-400 border border-gray-700'
+                                    }`}>
+                                    {deity.isActive ? 'Active' : 'Inactive'}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <div className="inline-flex items-center gap-2">
+                                    <button
+                                      onClick={() => handleViewDeity(deity.id)}
+                                      className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-emerald-500/50 rounded text-xs font-semibold text-gray-300 hover:text-emerald-400 inline-flex items-center gap-1 transition"
+                                    >
+                                      <Eye className="w-3 h-3 text-emerald-400" />
+                                      <span>View</span>
+                                    </button>
+                                    <button
+                                      onClick={() => handleOpenEditDeity(deity)}
+                                      className="px-2.5 py-1 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-amber-500/50 rounded text-xs font-semibold text-gray-300 hover:text-amber-400 inline-flex items-center gap-1 transition"
+                                    >
+                                      <Edit className="w-3 h-3 text-amber-400" />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      onClick={() => handleDeleteDeity(deity.id)}
+                                      className="p-1.5 hover:bg-red-950/40 border border-transparent hover:border-red-800/40 rounded text-gray-400 hover:text-red-400 transition"
+                                      title="Delete Deity"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Server-side Pagination Footer */}
+                    <div className="px-4 py-3 bg-[#141414] border-t border-[#2C2C2C] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-400">
+                      <div>
+                        Showing page <strong className="text-gray-200">{deityPage}</strong> of{' '}
+                        <strong className="text-gray-200">{deityTotalPages}</strong> ({deityTotal} total)
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={deityLimit}
+                          onChange={(e) => {
+                            const nextLimit = Number(e.target.value);
+                            setDeityLimit(nextLimit);
+                            setDeityPage(1);
+                            loadDeities(selectedLang, 1, nextLimit, deitySearch, deityCategoryFilter);
+                          }}
+                          className="px-2 py-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                        >
+                          <option value={10}>10 / page</option>
+                          <option value={20}>20 / page</option>
+                          <option value={50}>50 / page</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={deityPage <= 1}
+                          onClick={() => {
+                            const prev = Math.max(1, deityPage - 1);
+                            setDeityPage(prev);
+                            loadDeities(selectedLang, prev, deityLimit, deitySearch, deityCategoryFilter);
+                          }}
+                          className="px-3 py-1 bg-[#1E1E1E] hover:bg-[#252525] disabled:opacity-40 border border-[#2C2C2C] rounded text-xs font-semibold text-gray-200 transition"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deityPage >= deityTotalPages}
+                          onClick={() => {
+                            const next = Math.min(deityTotalPages, deityPage + 1);
+                            setDeityPage(next);
+                            loadDeities(selectedLang, next, deityLimit, deitySearch, deityCategoryFilter);
+                          }}
+                          className="px-3 py-1 bg-[#1E1E1E] hover:bg-[#252525] disabled:opacity-40 border border-[#2C2C2C] rounded text-xs font-semibold text-gray-200 transition"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Empty State */}
+                {deities.length === 0 && (
+                  <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-12 text-center">
+                    <Sparkles className="w-12 h-12 text-amber-400/50 mx-auto mb-3" />
+                    <h3 className="text-base font-bold text-gray-200">No Deities Found</h3>
+                    <p className="text-xs text-gray-400 mt-1 max-w-md mx-auto">
+                      Click &quot;Add New Deity&quot; above to register a deity entry.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* VIEW DEITY BY RECORD (DYNAMIC FROM BACKEND) */}
+            {viewingDeity && !isDeityModalOpen && (
+              <div className="bg-[#1E1E1E] border border-[#FFB300]/30 rounded-2xl w-full p-6 shadow-xl space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2C2C] pb-4">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setViewingDeity(null)}
+                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /><span>Back</span>
+                    </button>
+                    <div>
+                      <h3 className="text-lg font-bold text-[#FFB300] flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-amber-400" />
+                        <span>{viewingDeity.name || viewingDeity.englishName}</span>
+                      </h3>
+                      <p className="text-[11px] text-gray-400 font-mono">
+                        Record ID: {viewingDeity.id} {viewingDeity.rawId ? `(#${viewingDeity.rawId})` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = viewingDeity;
+                        setViewingDeity(null);
+                        handleOpenEditDeity(target);
+                      }}
+                      className="px-3.5 py-2 bg-[#141414] hover:bg-[#252525] border border-amber-500/40 rounded-lg text-xs font-semibold text-amber-400 flex items-center gap-1.5 transition"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                      <span>Edit Deity</span>
+                    </button>
+                  </div>
+                </div>
+
+                {loadingViewingDeity ? (
+                  <div className="py-12 text-center text-xs text-gray-400">Loading deity record...</div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 flex flex-col items-center justify-center space-y-3">
+                      {viewingDeity.imageUrl ? (
+                        <img
+                          src={resolveDeityImageUrl(viewingDeity.imageUrl)}
+                          alt={viewingDeity.name}
+                          className="w-full h-52 object-cover rounded-lg border border-[#2C2C2C]"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <div className="w-full h-52 rounded-lg border border-[#2C2C2C] bg-[#1E1E1E] flex flex-col items-center justify-center text-gray-500">
+                          <ImageIcon className="w-8 h-8 mb-1 text-gray-600" />
+                          <span className="text-xs">No Image</span>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <span className="px-2.5 py-1 rounded bg-[#1E1E1E] border border-[#2C2C2C] text-xs text-amber-300 font-semibold">
+                          {viewingDeity.category || '—'}
+                        </span>
+                        <span className="px-2.5 py-1 rounded bg-[#1E1E1E] border border-emerald-800/40 text-xs text-emerald-300 font-semibold">
+                          {viewingDeity.deityType || '—'}
+                        </span>
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${viewingDeity.isActive
+                          ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/40'
+                          : 'bg-gray-800 text-gray-400 border border-gray-700'
+                          }`}>
+                          {viewingDeity.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                        <span className="px-2.5 py-1 rounded bg-[#1E1E1E] border border-[#2C2C2C] text-xs font-mono text-gray-300">
+                          Order #{viewingDeity.displayOrder ?? 1}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-2 space-y-4">
+                      <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 space-y-2">
+                        <span className="text-[11px] text-gray-400 uppercase tracking-wider font-semibold block">
+                          Description & Spiritual Mahatyam
+                        </span>
+                        <p className="text-xs text-gray-200 leading-relaxed whitespace-pre-line">
+                          {viewingDeity.description || 'No description provided.'}
+                        </p>
+                      </div>
+
+                      <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4">
+                        <span className="text-[11px] text-gray-400 uppercase tracking-wider font-semibold block mb-3">
+                          Localized Names
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          <div className="bg-[#1E1E1E] px-3 py-2 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-gray-500 block text-[10px]">English</span>
+                            <span className="text-gray-100 font-medium">{viewingDeity.englishName || viewingDeity.name || '—'}</span>
+                          </div>
+                          <div className="bg-[#1E1E1E] px-3 py-2 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-gray-500 block text-[10px]">Telugu</span>
+                            <span className="text-gray-100 font-medium">{viewingDeity.teluguName || '—'}</span>
+                          </div>
+                          <div className="bg-[#1E1E1E] px-3 py-2 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-gray-500 block text-[10px]">Tamil</span>
+                            <span className="text-gray-100 font-medium">{viewingDeity.tamilName || '—'}</span>
+                          </div>
+                          <div className="bg-[#1E1E1E] px-3 py-2 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-gray-500 block text-[10px]">Kannada</span>
+                            <span className="text-gray-100 font-medium">{viewingDeity.kannadaName || '—'}</span>
+                          </div>
+                          <div className="bg-[#1E1E1E] px-3 py-2 rounded-lg border border-[#2C2C2C]">
+                            <span className="text-gray-500 block text-[10px]">Hindi</span>
+                            <span className="text-gray-100 font-medium">{viewingDeity.hindiName || '—'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
+            )}
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-gray-300 uppercase">Native Name (Native Script)</label>
-                  <button
-                    type="button"
-                    onClick={handleAutoTranslateNativeName}
-                    disabled={isTranslatingNative || (!langName.trim() && !langCode.trim())}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded text-[11px] font-semibold transition disabled:opacity-40"
-                    title="Automatically convert Language Name into its authentic Native Script"
-                  >
-                    {isTranslatingNative ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                        <span>Translating...</span>
-                      </>
+            {/* CREATE / EDIT DEITY NORMAL PAGE VIEW */}
+            {isDeityModalOpen && editingDeity && (
+              <div className="bg-[#1E1E1E] border border-[#FFB300]/30 rounded-2xl w-full p-6 shadow-xl space-y-5">
+                <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-4">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => { setIsDeityModalOpen(false); setEditingDeity(null); }}
+                      className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /><span>Back</span>
+                    </button>
+                    <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      <span>{editingDeity.id ? 'Edit Deity Details' : 'Register New Deity'}</span>
+                    </h3>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveDeity} className="space-y-4">
+                  <div>
+                    <label className="text-xs font-semibold text-gray-300 block mb-1">
+                      Deity Name <span className="text-red-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Lord Ayyappa"
+                      value={editingDeity.name || ''}
+                      onChange={(e) => setEditingDeity({ ...editingDeity, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">
+                        God / Goddess Type
+                      </label>
+                      <select
+                        value={editingDeity.deityType || ''}
+                        onChange={(e) => setEditingDeity({ ...editingDeity, deityType: e.target.value })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-emerald-300 focus:outline-none focus:border-[#FFB300]"
+                      >
+                        <option value="">Select God / Goddess Type</option>
+                        <option value="God">God</option>
+                        <option value="Goddess">Goddess</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-semibold text-gray-300 block mb-1">
+                        Display Order
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={editingDeity.displayOrder || 1}
+                        onChange={(e) => setEditingDeity({ ...editingDeity, displayOrder: parseInt(e.target.value, 10) || 1 })}
+                        className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Deity Banner / Image File Upload with Preview */}
+                  <div>
+                    <label className="text-xs font-semibold text-gray-300 block mb-1 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-orange-400" />
+                        <span>Banner / Deity Image</span>
+                      </span>
+                      <span className="text-[10px] text-gray-400 font-normal">Supports PNG, JPG, WebP file upload</span>
+                    </label>
+
+                    <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 flex flex-col sm:flex-row items-center gap-4">
+                      <div className="w-24 h-24 rounded-lg bg-[#1E1E1E] border border-[#333] overflow-hidden flex-shrink-0 flex items-center justify-center relative shadow-inner">
+                        {editingDeity.imageUrl ? (
+                          <img
+                            src={resolveDeityImageUrl(editingDeity.imageUrl)}
+                            alt="Deity Preview"
+                            className="w-full h-full object-cover"
+                            onError={(e: any) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <div className="text-center text-gray-500 p-2">
+                            <ImageIcon className="w-6 h-6 mx-auto mb-1 text-gray-600" />
+                            <span className="text-[10px] block">No Image</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex-1 space-y-2 w-full">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="cursor-pointer px-3.5 py-1.5 bg-[#D84315] hover:bg-[#BF360C] text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 shadow-md shadow-orange-950/40 transition">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Upload Image File</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleDeityImageFileUpload}
+                              className="hidden"
+                            />
+                          </label>
+
+                          {editingDeity.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingDeity({ ...editingDeity, imageUrl: '' })}
+                              className="px-2.5 py-1.5 bg-red-950/60 hover:bg-red-900 border border-red-800/40 text-red-300 rounded-lg text-xs font-medium flex items-center gap-1 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="pt-1">
+                          <span className="text-[10px] text-gray-400 block mb-0.5">Or Direct URL / Path:</span>
+                          <input
+                            type="text"
+                            placeholder="https://... or /images/..."
+                            value={editingDeity.imageUrl?.startsWith('data:') ? '[New Uploaded Image File Selected]' : (editingDeity.imageUrl || '')}
+                            onChange={(e) => setEditingDeity({ ...editingDeity, imageUrl: e.target.value })}
+                            className="w-full px-2.5 py-1 bg-[#1A1A1A] border border-[#2C2C2C] rounded text-[11px] text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Devotional Services Assignment (Fetched dynamically from DB) */}
+                  <div>
+                    <label className="text-xs font-semibold text-gray-300 block mb-1.5">
+                      Devotional Services
+                    </label>
+                    {loadingServices && devotionalServices.length === 0 ? (
+                      <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-400">
+                        Loading devotional services from database...
+                      </div>
+                    ) : devotionalServices.length === 0 ? (
+                      <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-400">
+                        No devotional services found in database.
+                      </div>
                     ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Auto-Translate Native Script</span>
-                      </>
+                      <div className="bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                        {devotionalServices.map((svc: any) => {
+                          const sId = String(svc.serviceId || svc.id || '').trim().toLowerCase();
+                          if (!sId) return null;
+                          const canonMap: Record<string, string> = {
+                            pooja: 'pooja', 'pooja-vidhanam': 'pooja',
+                            stotras: 'stotras', 'divine-stotras': 'stotras',
+                            slokas: 'slokas', 'daily-slokas': 'slokas',
+                            songs: 'bhajans', bhajans: 'bhajans', 'bhajans-songs': 'bhajans',
+                            darshan: 'darshan', live: 'darshan', 'live-streams': 'darshan', 'temple-darshan': 'darshan',
+                            festivals: 'festivals',
+                            temples: 'temples', 'sacred-temples': 'temples',
+                            sevas: 'annadanam', annadanam: 'annadanam', 'associated-sevas': 'annadanam',
+                          };
+                          const sCanon = canonMap[sId] || sId;
+                          const rawAssigned = Array.isArray(editingDeity.devotionalServices)
+                            ? editingDeity.devotionalServices
+                            : (Array.isArray(editingDeity.linkedCategoryIds) ? editingDeity.linkedCategoryIds : []);
+                          const selectedList: string[] = rawAssigned.map((x: string) => String(x).toLowerCase().trim());
+                          const isChecked = selectedList.some((x) => x === sId || (canonMap[x] || x) === sCanon);
+                          return (
+                            <label
+                              key={sId}
+                              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition ${isChecked
+                                ? 'bg-amber-500/15 border-[#FFB300] text-amber-300 font-semibold'
+                                : 'bg-[#1A1A1A] border-[#2C2C2C] text-gray-300 hover:border-[#444]'
+                                }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? Array.from(new Set([...selectedList, sId]))
+                                    : selectedList.filter((item) => item !== sId && (canonMap[item] || item) !== sCanon);
+                                  setEditingDeity({ ...editingDeity, devotionalServices: next });
+                                }}
+                                className="rounded border-[#2C2C2C] text-[#FFB300] focus:ring-0 bg-[#141414]"
+                              />
+                              <span className="truncate">{svc.title || sId}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     )}
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      Only the devotional services selected here will display this deity in the Website and Mobile App.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-gray-300 block mb-1">
+                      Description & Spiritual Mahatyam
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="Spiritual significance, lore, and divine attributes..."
+                      value={editingDeity.description || ''}
+                      onChange={(e) => setEditingDeity({ ...editingDeity, description: e.target.value })}
+                      className="w-full px-3 py-2 bg-[#141414] border border-[#2C2C2C] rounded-lg text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="checkbox"
+                      id="deityIsActive"
+                      checked={editingDeity.isActive !== false}
+                      onChange={(e) => setEditingDeity({ ...editingDeity, isActive: e.target.checked })}
+                      className="rounded border-[#2C2C2C] text-[#FFB300] focus:ring-0 bg-[#141414]"
+                    />
+                    <label htmlFor="deityIsActive" className="text-xs font-medium text-gray-300">
+                      Publish & Display Deity in Saranam Ayyappa Apps
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C2C2C]">
+                    <button
+                      type="button"
+                      onClick={() => { setIsDeityModalOpen(false); setEditingDeity(null); }}
+                      className="px-4 py-2 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold text-gray-300 transition"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-5 py-2 bg-gradient-to-r from-[#D84315] to-[#BF360C] hover:from-[#BF360C] hover:to-[#A32F09] text-white rounded-lg text-xs font-bold shadow-lg shadow-orange-950 transition"
+                    >
+                      Save Deity Entry
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: TEMPLE TYPES MANAGEMENT (Create, Update, Delete, View) */}
+        {activeTab === 'temple_types' && (
+          <div className="space-y-6">
+            {/* Header Card */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                    <Landmark className="w-5 h-5 text-orange-400" />
+                    <span>Temple Types & Sanctum Classification</span>
+                  </h2>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Manage dynamic temple classifications (Main Temple, Sub Temple, Multi Temple complex, etc.). Devotees & Dharma Karthas select from these types when registering shrines. Stored dynamically in MySQL <code className="text-amber-400">app_settings</code>.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={loadTempleTypes}
+                    className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] rounded-lg text-xs font-semibold flex items-center gap-1.5 text-gray-300 transition"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-orange-400" />
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    onClick={handleOpenCreateTempleType}
+                    className="px-4 py-2 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white rounded-lg text-xs font-bold transition shadow-lg flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Temple Type</span>
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={langNativeName}
-                  onChange={(e) => setLangNativeName(e.target.value)}
-                  placeholder="e.g. తెలుగు or click Auto-Translate"
-                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-orange-400 font-semibold focus:outline-none focus:border-[#FFB300]"
-                />
+              </div>
+            </div>
+
+            {/* Temple Types Grid / Table Card */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-gray-300">
+                  <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                    <tr>
+                      <th className="px-6 py-3.5">Type Identifier (Code)</th>
+                      <th className="px-6 py-3.5">Display Name</th>
+                      <th className="px-6 py-3.5">Description & Purpose</th>
+                      <th className="px-6 py-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#2C2C2C]">
+                    {templeTypes.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-6 py-12 text-center text-gray-400">
+                          <Landmark className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
+                          <p className="text-sm font-semibold">No temple types configured</p>
+                          <p className="text-xs text-gray-500 mt-1">Click "Add Temple Type" above to create your first category.</p>
+                        </td>
+                      </tr>
+                    ) : (
+                      templeTypes.map(t => (
+                        <tr key={t.id} className="hover:bg-neutral-800/40 transition">
+                          <td className="px-6 py-4">
+                            <span className="font-mono text-xs font-bold text-amber-400 bg-amber-950/40 border border-amber-800/40 px-2.5 py-1 rounded">
+                              {t.id}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className="font-semibold text-sm text-gray-100 flex items-center gap-2">
+                              <span className="text-orange-400">🛕</span>
+                              {t.name}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-gray-400 max-w-md">
+                            {t.description || '—'}
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                onClick={() => handleOpenEditTempleType(t)}
+                                className="px-3 py-1.5 bg-[#141414] hover:bg-[#252525] border border-[#2C2C2C] hover:border-amber-400 text-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+                              >
+                                <Edit className="w-3.5 h-3.5 text-amber-400" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                onClick={() => handleDeleteTempleType(t.id, t.name)}
+                                className="p-1.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 border border-rose-600/30 rounded-lg transition"
+                                title="Delete Temple Type"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: SETTINGS (ONLY MANAGE LOGO, COLORS, TEXT TITLE, DESCRIPTION) */}
+        {activeTab === 'settings' && (
+          <div className="space-y-6">
+            {/* Header Card */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+                    <Settings className="w-5 h-5 text-orange-400" />
+                    <span>Platform Settings: Logo, Colors, Title & Description</span>
+                  </h2>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Configure your official sacred emblem, platform name, spiritual motto tagline, meta description, and primary devotional palette. All values are stored directly in MySQL <code className="text-amber-400">app_settings</code>.
+                  </p>
+                </div>
+                <button
+                  onClick={handleSaveBrandingSettings}
+                  disabled={isSavingSettings}
+                  className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-6 py-2.5 rounded-lg text-xs font-bold transition shadow-lg flex items-center gap-2 flex-shrink-0 disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{isSavingSettings ? 'Saving Settings...' : 'Save All Settings to MySQL'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 1. Official Sacred Logo & Emblem Management */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#2C2C2C] pb-4">
+                <div>
+                  <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-orange-400" />
+                    <span>1. Official Sacred Emblem & Logo</span>
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Syncs dynamically with Website header, Role Selection screen, Admin portal, and Mobile Application.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-3 py-1 rounded-full">
+                  ● MySQL Synced
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Current Active Logo Preview */}
+                <div className="lg:col-span-4 bg-[#141414] border border-[#2C2C2C] rounded-xl p-5 flex flex-col items-center justify-center text-center">
+                  <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3">
+                    Active Portal Emblem
+                  </span>
+                  <div className="relative group w-44 h-44 rounded-2xl bg-black/60 border-2 border-[var(--admin-gold)]/60 flex items-center justify-center p-3 shadow-2xl overflow-hidden">
+                    <img
+                      suppressHydrationWarning
+                      src={resolveLogoDisplayUrl(appLogoUrl)}
+                      alt="Active Saranam Ayyappa Logo"
+                      className="max-w-full max-h-full object-contain drop-shadow-[0_4px_12px_rgba(255,179,0,0.25)] transition duration-300 group-hover:scale-105"
+                      onError={(e: any) => { console.warn('Active emblem load error:', e.target.src); }}
+                    />
+                  </div>
+                  <p className="text-[10px] text-gray-500 font-mono mt-3 truncate max-w-full">
+                    {appLogoUrl.startsWith('data:') ? 'Base64 Encoded Image Data' : appLogoUrl}
+                  </p>
+                </div>
+
+                {/* Upload & Direct URL Controls */}
+                <div className="lg:col-span-8 space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-2">
+                      Upload New Sacred Emblem / Logo File
+                    </label>
+                    <label className="flex flex-col items-center justify-center border-2 border-dashed border-[#3A3A3A] hover:border-orange-500/80 rounded-xl p-6 bg-[#161616] cursor-pointer transition group">
+                      <Upload className="w-8 h-8 text-orange-400 group-hover:scale-110 transition mb-2" />
+                      <span className="text-xs font-semibold text-gray-200">
+                        Click to browse and upload image
+                      </span>
+                      <span className="text-[11px] text-gray-500 mt-1">
+                        PNG, JPG, or WEBP (Max 5MB) • Instantly stores to database
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleLogoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="relative flex items-center justify-center my-3">
+                    <div className="border-t border-[#2C2C2C] w-full" />
+                    <span className="bg-[#1E1E1E] px-3 text-[11px] text-gray-500 font-semibold uppercase">Or Set Direct Path</span>
+                    <div className="border-t border-[#2C2C2C] w-full" />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                      Direct Static Image Path / External CDN URL
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={customLogoInput}
+                        onChange={(e) => setCustomLogoInput(e.target.value)}
+                        placeholder="/images/saranam-ayyappa-official-emblem.jpg"
+                        className="flex-1 bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                      />
+                      <button
+                        onClick={() => handleSaveAppLogo()}
+                        disabled={isUpdatingLogo}
+                        className="bg-[#D84315] hover:bg-[#BF360C] disabled:opacity-50 text-white px-5 py-2.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 flex-shrink-0"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>{isUpdatingLogo ? 'Saving...' : 'Sync Logo'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Platform Text Title & Description Management */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
+                <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-orange-400" />
+                  <span>2. Platform Title, Tagline & Meta Description</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => openTranslationModal('branding', 'branding_settings', [
+                    { key: 'title', label: 'Platform Name / Title', value: appTitle },
+                    { key: 'tagline', label: 'Sacred Motto / Tagline', value: appTagline },
+                    { key: 'description', label: 'Platform Devotional Description', value: appDescription }
+                  ], (trans) => {
+                    if (trans.title) setAppTitle(trans.title);
+                    if (trans.tagline) setAppTagline(trans.tagline);
+                    if (trans.description) setAppDescription(trans.description);
+                  })}
+                  className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>✨ Translate (v3)</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    Platform Name / Header Title
+                  </label>
+                  <input
+                    type="text"
+                    value={appTitle}
+                    onChange={(e) => setAppTitle(e.target.value)}
+                    placeholder="e.g. Saranam Ayyappa"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    Sacred Motto / Tagline
+                  </label>
+                  <input
+                    type="text"
+                    value={appTagline}
+                    onChange={(e) => setAppTagline(e.target.value)}
+                    placeholder="e.g. Connect.. Pray.. Serve.."
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1">ISO Code (e.g. te, kn, en, ta, hi)</label>
-                <input
-                  type="text"
-                  value={langCode}
-                  onChange={(e) => setLangCode(e.target.value)}
-                  placeholder="e.g. te"
-                  maxLength={10}
-                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                  Platform Devotional Description & Meta Summary
+                </label>
+                <textarea
+                  rows={3}
+                  value={appDescription}
+                  onChange={(e) => setAppDescription(e.target.value)}
+                  placeholder="Enter platform devotional description..."
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#2C2C2C]">
+            {/* 3. Devotional Theme Colors Management */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2 border-b border-[#2C2C2C] pb-3">
+                <Palette className="w-4 h-4 text-orange-400" />
+                <span>3. Platform Devotional Color Palette</span>
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* Primary Color */}
+                <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
+                  <label className="block text-[11px] font-semibold text-gray-300 uppercase">
+                    Primary Sacred Green
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={themePrimaryColor}
+                      onChange={(e) => setThemePrimaryColor(e.target.value)}
+                      className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={themePrimaryColor}
+                      onChange={(e) => setThemePrimaryColor(e.target.value)}
+                      className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Secondary Color */}
+                <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
+                  <label className="block text-[11px] font-semibold text-gray-300 uppercase">
+                    Accent Devotional Gold
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={themeSecondaryColor}
+                      onChange={(e) => setThemeSecondaryColor(e.target.value)}
+                      className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={themeSecondaryColor}
+                      onChange={(e) => setThemeSecondaryColor(e.target.value)}
+                      className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Background Color */}
+                <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
+                  <label className="block text-[11px] font-semibold text-gray-300 uppercase">
+                    Background Ivory Tone
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={themeBackgroundColor}
+                      onChange={(e) => setThemeBackgroundColor(e.target.value)}
+                      className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={themeBackgroundColor}
+                      onChange={(e) => setThemeBackgroundColor(e.target.value)}
+                      className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
+                    />
+                  </div>
+                </div>
+
+                {/* Surface / Dark Base Color */}
+                <div className="bg-[#141414] border border-[#2C2C2C] p-3.5 rounded-lg space-y-2">
+                  <label className="block text-[11px] font-semibold text-gray-300 uppercase">
+                    Dark Surface / Console Base
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={themeSurfaceColor}
+                      onChange={(e) => setThemeSurfaceColor(e.target.value)}
+                      className="w-10 h-10 rounded cursor-pointer border border-[#2C2C2C] bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={themeSurfaceColor}
+                      onChange={(e) => setThemeSurfaceColor(e.target.value)}
+                      className="flex-1 bg-[#1E1E1E] border border-[#2C2C2C] rounded px-2.5 py-1.5 text-xs font-mono text-gray-200"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Mobile Application Download Links */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2 border-b border-[#2C2C2C] pb-3">
+                <Smartphone className="w-4 h-4 text-orange-400" />
+                <span>4. Mobile Application Store Links</span>
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Google Play Store */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5 flex items-center justify-between">
+                    <span>Google Play Store URL (Android)</span>
+                    <a href={playStoreUrl} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center gap-1 text-[11px] font-normal lowercase">
+                      <span>test link</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </label>
+                  <input
+                    type="url"
+                    value={playStoreUrl}
+                    onChange={(e) => setPlayStoreUrl(e.target.value)}
+                    placeholder="https://play.google.com/store/apps/details?id=com.saranamayyappa.app"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Targeted by the footer &quot;Get it on Google Play&quot; download badge.
+                  </p>
+                </div>
+
+                {/* Apple App Store */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5 flex items-center justify-between">
+                    <span>Apple App Store URL (iOS)</span>
+                    <a href={appStoreUrl} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center gap-1 text-[11px] font-normal lowercase">
+                      <span>test link</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </label>
+                  <input
+                    type="url"
+                    value={appStoreUrl}
+                    onChange={(e) => setAppStoreUrl(e.target.value)}
+                    placeholder="https://apps.apple.com/app/saranam-ayyappa/id123456789"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Targeted by the footer &quot;Download on the App Store&quot; badge.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 5. Official Social Media & Community Handles */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2 border-b border-[#2C2C2C] pb-3">
+                <Share2 className="w-4 h-4 text-orange-400" />
+                <span>5. Official Devotional Social Media & Channel Links</span>
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {/* YouTube */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    YouTube Devotional Channel
+                  </label>
+                  <input
+                    type="url"
+                    value={socialYoutubeUrl}
+                    onChange={(e) => setSocialYoutubeUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/@SaranamAyyappaOfficial"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                </div>
+
+                {/* Telegram */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    Telegram Devotee Satsang Group
+                  </label>
+                  <input
+                    type="url"
+                    value={socialTelegramUrl}
+                    onChange={(e) => setSocialTelegramUrl(e.target.value)}
+                    placeholder="https://t.me/saranam_ayyappa_satsang"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                </div>
+
+                {/* WhatsApp Channel */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    WhatsApp Updates Channel
+                  </label>
+                  <input
+                    type="url"
+                    value={socialWhatsappUrl}
+                    onChange={(e) => setSocialWhatsappUrl(e.target.value)}
+                    placeholder="https://whatsapp.com/channel/saranamayyappa"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                </div>
+
+                {/* Instagram */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    Instagram Devotional Profile
+                  </label>
+                  <input
+                    type="url"
+                    value={socialInstagramUrl}
+                    onChange={(e) => setSocialInstagramUrl(e.target.value)}
+                    placeholder="https://www.instagram.com/saranamayyappa_official"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                </div>
+
+                {/* Facebook */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                    Facebook Community Page
+                  </label>
+                  <input
+                    type="url"
+                    value={socialFacebookUrl}
+                    onChange={(e) => setSocialFacebookUrl(e.target.value)}
+                    placeholder="https://www.facebook.com/saranamayyappaportal"
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 6. Devotional Announcement Ticker */}
+            <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-[#2C2C2C] pb-3">
+                <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-orange-400" />
+                  <span>6. Devotional Announcement Ticker</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => openTranslationModal('ticker', 'announcement_ticker', [
+                    { key: 'ticker', label: 'Announcement Ticker Text', value: tickerText }
+                  ], (trans) => {
+                    if (trans.ticker) setTickerText(trans.ticker);
+                  })}
+                  className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>✨ Translate (v3)</span>
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                  Live Scrolling Announcement Text (Devotee Apps &amp; Web Header)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={tickerText}
+                    onChange={(e) => setTickerText(e.target.value)}
+                    placeholder="e.g. స్వామియే శరణం అయ్యప్ప! శబరిమల మండల పూజ దర్శన సమయాలు ప్రారంభమైనవి..."
+                    className="flex-1 bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveTicker}
+                    className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 flex-shrink-0"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Save Ticker</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Save Action Button */}
+            <div className="flex justify-end pt-2">
               <button
-                onClick={() => setIsLangModalOpen(false)}
+                onClick={handleSaveBrandingSettings}
+                disabled={isSavingSettings}
+                className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-8 py-3 rounded-lg text-xs font-bold transition shadow-xl flex items-center gap-2 disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{isSavingSettings ? 'Saving Settings...' : 'Save Settings to MySQL Database'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 12: AUDIT LOGS */}
+        {activeTab === 'audit' && (
+          <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] overflow-hidden">
+            <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-gray-100">Tamper-Evident Admin Audit Trail</h2>
+                <p className="text-xs text-gray-400">All administrative operations recorded in MySQL `admin_audit_logs`.</p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-gray-300">
+                <thead className="bg-[#181818] uppercase text-gray-400 border-b border-[#2C2C2C]">
+                  <tr>
+                    <th className="px-6 py-3">Timestamp</th>
+                    <th className="px-6 py-3">Admin</th>
+                    <th className="px-6 py-3">Action</th>
+                    <th className="px-6 py-3">Target</th>
+                    <th className="px-6 py-3">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#2C2C2C]">
+                  {auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-12 text-center text-gray-400">
+                        <Database className="w-10 h-10 mx-auto text-gray-600 mb-2 opacity-50" />
+                        <p className="text-sm font-semibold">No audit logs recorded in database yet</p>
+                        <p className="text-xs text-gray-500 mt-1">Actions performed by administrators will appear here in chronological order.</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    auditLogs.map(log => (
+                      <tr key={log.id} className="hover:bg-neutral-800/40">
+                        <td className="px-6 py-4 font-mono text-gray-500 whitespace-nowrap">{new Date(log.createdAt).toLocaleString()}</td>
+                        <td className="px-6 py-4 font-semibold text-gray-200">{log.admin?.fullName || 'System Master'}</td>
+                        <td className="px-6 py-4 font-mono text-orange-400">{log.action}</td>
+                        <td className="px-6 py-4">{log.targetType} {log.targetId ? `#${log.targetId}` : ''}</td>
+                        <td className="px-6 py-4 text-gray-400 max-w-xs truncate">{log.detailsJson || '—'}</td>
+                      </tr>
+                    )))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+    </div>
+      </main >
+
+    {/* In-page views active: floating modals replaced with in-page pageMode views */ }
+
+  {/* Modal Dialog for Language Create / Edit */ }
+  {
+    isLangModalOpen && (
+      <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+          <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+            <Globe className="w-5 h-5 text-orange-400" />
+            <span>{editingLangId ? 'Edit Language' : 'Create New Language'}</span>
+          </h3>
+
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1">Language Name</label>
+              <input
+                type="text"
+                value={langName}
+                onChange={(e) => setLangName(e.target.value)}
+                placeholder="e.g. Telugu"
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-semibold text-gray-300 uppercase">Native Name (Native Script)</label>
+                <button
+                  type="button"
+                  onClick={handleAutoTranslateNativeName}
+                  disabled={isTranslatingNative || (!langName.trim() && !langCode.trim())}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded text-[11px] font-semibold transition disabled:opacity-40"
+                  title="Automatically convert Language Name into its authentic Native Script"
+                >
+                  {isTranslatingNative ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                      <span>Translating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Auto-Translate Native Script</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <input
+                type="text"
+                value={langNativeName}
+                onChange={(e) => setLangNativeName(e.target.value)}
+                placeholder="e.g. తెలుగు or click Auto-Translate"
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-orange-400 font-semibold focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1">ISO Code (e.g. te, kn, en, ta, hi)</label>
+              <input
+                type="text"
+                value={langCode}
+                onChange={(e) => setLangCode(e.target.value)}
+                placeholder="e.g. te"
+                maxLength={10}
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300] font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#2C2C2C]">
+            <button
+              onClick={() => setIsLangModalOpen(false)}
+              className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSaveLanguage}
+              className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition"
+            >
+              Save Language
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  {/* Modal Dialog for Devotional Content Create / Edit */ }
+  {
+    isContentModalOpen && (
+      <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-orange-400" />
+            <span>{editingContentId ? 'Edit Devotional Content / Sacred Verse' : 'Add Sacred Verse / Devotional Detail'}</span>
+          </h3>
+
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1">Category Association</label>
+              <select
+                value={contentCategoryId}
+                onChange={(e) => setContentCategoryId(e.target.value)}
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              >
+                {categories.map(c => (
+                  <option key={c.id} value={c.id}>{c.title} (#{c.id})</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1">Verse / Stotra Title</label>
+              <input
+                type="text"
+                value={contentTitle}
+                onChange={(e) => setContentTitle(e.target.value)}
+                placeholder="e.g. హరివరాసనం ప్రథమ శ్లోకం"
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1 flex items-center justify-between">
+                <span>Sacred Verse Text (Rich WYSIWYG & HTML)</span>
+                <span className="text-amber-400 font-mono text-[10px]">CKEditor Mode</span>
+              </label>
+              <RichTextEditor
+                value={contentSacredText}
+                onChange={(val) => setContentSacredText(val)}
+                placeholder="Enter or paste sacred slokas, lines, and mantras..."
+                minHeight="180px"
+                hideTemplateBtn={true}
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1 flex items-center justify-between">
+                <span>Spiritual Meaning / Devotional Explanation</span>
+                <span className="text-amber-400 font-mono text-[10px]">CKEditor Mode</span>
+              </label>
+              <RichTextEditor
+                value={contentMeaning}
+                onChange={(val) => setContentMeaning(val)}
+                placeholder="Enter detailed spiritual translation and explanation..."
+                minHeight="180px"
+                hideTemplateBtn={true}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#2C2C2C]">
+            <button
+              type="button"
+              onClick={() => openTranslationModal('devotional', editingContentId || undefined, [
+                { key: 'title', label: 'Verse / Stotra Title', value: contentTitle },
+                { key: 'sacredText', label: 'Sacred Verse Text', value: contentSacredText, isHtml: true },
+                { key: 'meaning', label: 'Spiritual Meaning', value: contentMeaning, isHtml: true }
+              ], (trans, lang) => {
+                if (trans.title) setContentTitle(trans.title);
+                if (trans.sacredText) setContentSacredText(trans.sacredText);
+                if (trans.meaning) setContentMeaning(trans.meaning);
+                if (lang) setSelectedLang(lang);
+              })}
+              className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>✨ Translate (v3)</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsContentModalOpen(false)}
                 className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
               >
                 Cancel
               </button>
               <button
-                onClick={handleSaveLanguage}
+                onClick={handleSaveContent}
                 className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition"
               >
-                Save Language
+                {editingContentId ? 'Update Sacred Verse' : 'Save Sacred Verse'}
               </button>
             </div>
           </div>
         </div>
-      )}
+      </div>
+    )
+  }
 
-      {/* Modal Dialog for Devotional Content Create / Edit */}
-      {isContentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+  {/* Modal Dialog for Festival Create & Edit */ }
+  {
+    isFestivalModalOpen && (
+      <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex items-center justify-between pb-2 border-b border-[#2C2C2C]">
             <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-orange-400" />
-              <span>{editingContentId ? 'Edit Devotional Content / Sacred Verse' : 'Add Sacred Verse / Devotional Detail'}</span>
+              <Calendar className="w-5 h-5 text-orange-400" />
+              <span>{editingFestivalId ? `Edit Festival (#${editingFestivalId})` : 'Create Sabarimala Festival / Observance'}</span>
             </h3>
+            <button
+              onClick={() => setIsFestivalModalOpen(false)}
+              className="text-gray-400 hover:text-gray-200 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-            <div className="space-y-4 text-xs">
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1">
+                Festival Name <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="text"
+                value={festivalName}
+                onChange={(e) => setFestivalName(e.target.value)}
+                placeholder="e.g. మండల పూజ (Mandala Pooja)"
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 font-semibold focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1">Category Association</label>
-                <select
-                  value={contentCategoryId}
-                  onChange={(e) => setContentCategoryId(e.target.value)}
+                <label className="block font-semibold text-gray-300 uppercase mb-1">
+                  Annual / Observance Date <span className="text-red-400">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={festivalDate}
+                  onChange={(e) => setFestivalDate(e.target.value)}
                   className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                >
-                  {categories.map(c => (
-                    <option key={c.id} value={c.id}>{c.title} (#{c.id})</option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1">Verse / Stotra Title</label>
+                <label className="block font-semibold text-gray-300 uppercase mb-1">
+                  Slug / URL Identifier
+                </label>
                 <input
                   type="text"
-                  value={contentTitle}
-                  onChange={(e) => setContentTitle(e.target.value)}
-                  placeholder="e.g. హరివరాసనం ప్రథమ శ్లోకం"
-                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1 flex items-center justify-between">
-                  <span>Sacred Verse Text (Rich WYSIWYG & HTML)</span>
-                  <span className="text-amber-400 font-mono text-[10px]">CKEditor Mode</span>
-                </label>
-                <RichTextEditor
-                  value={contentSacredText}
-                  onChange={(val) => setContentSacredText(val)}
-                  placeholder="Enter or paste sacred slokas, lines, and mantras..."
-                  minHeight="180px"
-                  hideTemplateBtn={true}
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1 flex items-center justify-between">
-                  <span>Spiritual Meaning / Devotional Explanation</span>
-                  <span className="text-amber-400 font-mono text-[10px]">CKEditor Mode</span>
-                </label>
-                <RichTextEditor
-                  value={contentMeaning}
-                  onChange={(val) => setContentMeaning(val)}
-                  placeholder="Enter detailed spiritual translation and explanation..."
-                  minHeight="180px"
-                  hideTemplateBtn={true}
+                  value={festivalSlug}
+                  onChange={(e) => setFestivalSlug(e.target.value)}
+                  placeholder="e.g. mandala-pooja-finale"
+                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 font-mono focus:outline-none focus:border-[#FFB300]"
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#2C2C2C]">
+            <div>
+              <label className="block font-semibold text-gray-300 uppercase mb-1">
+                Source & Observance Note
+              </label>
+              <textarea
+                rows={3}
+                value={festivalNote}
+                onChange={(e) => setFestivalNote(e.target.value)}
+                placeholder="Sabarimala Devaswom verified calendar, sacred rituals, or temple tradition note..."
+                className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="checkbox"
+                id="festivalPublishToggle"
+                checked={festivalIsPublished}
+                onChange={(e) => setFestivalIsPublished(e.target.checked)}
+                className="rounded bg-[#121212] border-[#2C2C2C] text-orange-500 focus:ring-0 w-4 h-4"
+              />
+              <label htmlFor="festivalPublishToggle" className="text-gray-300 font-semibold cursor-pointer">
+                Publish to mobile app & devotee calendar
+              </label>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#2C2C2C]">
+            <button
+              type="button"
+              onClick={() => openTranslationModal('festivals', editingFestivalId ?? undefined, [
+                { key: 'name', label: 'Festival Name', value: festivalName },
+                { key: 'description', label: 'Source & Observance Note', value: festivalNote }
+              ], (trans) => {
+                if (trans.name) setFestivalName(trans.name);
+                if (trans.description) setFestivalNote(trans.description);
+              })}
+              className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>✨ Auto-Translate</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsFestivalModalOpen(false)}
+                className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveFestival}
+                disabled={isSavingFestival}
+                className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition disabled:opacity-50"
+              >
+                {isSavingFestival ? 'Saving...' : editingFestivalId ? 'Update Festival' : 'Create Festival'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  {/* Modal Dialog for View Festival By ID */ }
+  {
+    isViewFestivalModalOpen && selectedViewFestival && (
+      <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex items-center justify-between pb-3 border-b border-[#2C2C2C]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-orange-600/20 border border-orange-500/30 flex items-center justify-center text-orange-400">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-100">
+                  {selectedViewFestival.translations?.find((t: any) => t.language?.code === selectedLang)?.name || selectedViewFestival.name || selectedViewFestival.slug}
+                </h3>
+                <p className="text-[11px] font-mono text-amber-400">Festival ID: #{selectedViewFestival.id}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsViewFestivalModalOpen(false)}
+              className="text-gray-400 hover:text-gray-200 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="space-y-3.5 text-xs">
+            <div className="grid grid-cols-2 gap-3 bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-gray-400 block mb-0.5">Annual Observance Date</span>
+                <span className="font-mono text-amber-300 font-semibold text-sm">
+                  📅 {new Date(selectedViewFestival.festivalDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-gray-400 block mb-0.5">Publish Status</span>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${selectedViewFestival.isPublished !== false
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                  : 'bg-neutral-700 text-gray-300'
+                  }`}>
+                  {selectedViewFestival.isPublished !== false ? 'Published & Active' : 'Draft / Archived'}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1">URL Identifier (Slug)</span>
+              <span className="font-mono text-gray-200 bg-[#141414] px-2.5 py-1 rounded border border-[#2C2C2C] inline-block">
+                {selectedViewFestival.slug}
+              </span>
+            </div>
+
+            <div>
+              <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1">Source & Observance Note</span>
+              <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C] text-gray-300 leading-relaxed">
+                {selectedViewFestival.sourceNote || 'No specific observance notes provided.'}
+              </div>
+            </div>
+
+            {selectedViewFestival.translations && selectedViewFestival.translations.length > 0 && (
+              <div>
+                <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1.5">
+                  Multilingual Translations ({selectedViewFestival.translations.length})
+                </span>
+                <div className="bg-[#141414] rounded-lg border border-[#2C2C2C] divide-y divide-[#2C2C2C] max-h-40 overflow-y-auto">
+                  {selectedViewFestival.translations.map((t: any, idx: number) => (
+                    <div key={idx} className="p-2.5 flex items-start justify-between gap-3 text-[11px]">
+                      <div>
+                        <div className="font-semibold text-gray-100">{t.name}</div>
+                        {t.description && <div className="text-gray-400 text-[10px] mt-0.5">{t.description}</div>}
+                      </div>
+                      <span className="px-2 py-0.5 bg-neutral-800 text-amber-300 rounded font-mono text-[10px] uppercase shrink-0">
+                        {t.language?.code || t.language?.name || 'Local'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between pt-4 border-t border-[#2C2C2C]">
+            <button
+              onClick={() => {
+                const target = selectedViewFestival;
+                setIsViewFestivalModalOpen(false);
+                handleOpenEditFestival(target);
+              }}
+              className="flex items-center gap-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 px-4 py-2 rounded-lg text-xs font-semibold transition"
+            >
+              <Edit className="w-3.5 h-3.5" />
+              <span>Edit Festival</span>
+            </button>
+
+            <button
+              onClick={() => setIsViewFestivalModalOpen(false)}
+              className="bg-[#2C2C2C] hover:bg-[#383838] text-gray-200 px-5 py-2 rounded-lg text-xs font-semibold transition"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  {/* Modal Dialog for View & Reply Ticket */ }
+  {
+    isTicketModalOpen && selectedTicket && (
+      <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+          <div className="flex items-start justify-between border-b border-[#2C2C2C] pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-sm font-bold text-[#FFB300]">{selectedTicket.ticket_number}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${selectedTicket.status === 'OPEN' ? 'bg-amber-950/60 text-amber-300 border-amber-800/40' :
+                  selectedTicket.status === 'IN_PROGRESS' ? 'bg-sky-950/60 text-sky-300 border-sky-800/40' :
+                    selectedTicket.status === 'RESOLVED' ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/40' :
+                      'bg-neutral-800 text-gray-400 border-neutral-700'
+                  }`}>
+                  {selectedTicket.status}
+                </span>
+                <span className="text-[10px] text-gray-400 font-mono">
+                  Priority: {selectedTicket.priority || 'MEDIUM'}
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-gray-100 mt-1">{selectedTicket.subject}</h3>
+            </div>
+            <button
+              onClick={() => setIsTicketModalOpen(false)}
+              className="text-gray-400 hover:text-gray-200 p-1 rounded-lg"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Devotee Information Card */}
+          <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252525] pb-2">
+              <div>
+                <span className="text-gray-400 uppercase text-[10px] font-semibold block">Devotee Name</span>
+                <span className="font-bold text-gray-100 text-sm">{selectedTicket.user_name}</span>
+              </div>
+              <div>
+                <span className="text-gray-400 uppercase text-[10px] font-semibold block">Role</span>
+                <span className="font-mono text-amber-400 font-semibold">{selectedTicket.user_role || 'DEVOTEE'}</span>
+              </div>
+              <div>
+                <span className="text-gray-400 uppercase text-[10px] font-semibold block">Phone</span>
+                <span className="font-mono text-gray-200">{selectedTicket.user_phone || '—'}</span>
+              </div>
+              <div>
+                <span className="text-gray-400 uppercase text-[10px] font-semibold block">Email</span>
+                <span className="font-mono text-gray-200">{selectedTicket.user_email || '—'}</span>
+              </div>
+            </div>
+
+            <div>
+              <span className="text-gray-400 uppercase text-[10px] font-semibold block mb-1">Inquiry / Issue Description</span>
+              <div className="p-3 bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg text-gray-200 whitespace-pre-wrap leading-relaxed">
+                {selectedTicket.message}
+              </div>
+            </div>
+          </div>
+
+          {/* Administrative Resolution & Response */}
+          <div className="space-y-3">
+            <label className="block text-xs font-semibold text-gray-300 uppercase">
+              Official Administrative Response / Action Taken
+            </label>
+            <textarea
+              rows={4}
+              value={ticketReplyText}
+              onChange={(e) => setTicketReplyText(e.target.value)}
+              placeholder="Type resolution message or notes sent to devotee..."
+              className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+            />
+          </div>
+
+          {/* Quick Status Changers */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C2C2C]">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-gray-400 font-semibold uppercase">Set Status:</span>
+              <button
+                onClick={() => handleUpdateTicketStatus(selectedTicket.id, 'IN_PROGRESS')}
+                disabled={isUpdatingTicket}
+                className="px-3 py-1.5 bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800/40 rounded-lg text-xs font-semibold transition"
+              >
+                In Progress
+              </button>
+              <button
+                onClick={() => handleUpdateTicketStatus(selectedTicket.id, 'RESOLVED')}
+                disabled={isUpdatingTicket}
+                className="px-3 py-1.5 bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-800/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+              >
+                <CheckCircle className="w-3.5 h-3.5" />
+                <span>Mark Resolved</span>
+              </button>
+              <button
+                onClick={() => handleUpdateTicketStatus(selectedTicket.id, 'CLOSED')}
+                disabled={isUpdatingTicket}
+                className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-gray-300 border border-neutral-700 rounded-lg text-xs font-semibold transition"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsTicketModalOpen(false)}
+                className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
+              >
+                Close Dialog
+              </button>
+              <button
+                onClick={() => handleUpdateTicketStatus(selectedTicket.id, selectedTicket.status)}
+                disabled={isUpdatingTicket}
+                className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-md"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isUpdatingTicket ? 'Saving...' : 'Save Resolution'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  {/* SACRED TEMPLE VIEW DETAILS MODAL */ }
+  {
+    isViewingTemple && viewingTempleItem && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="bg-[#1E1E1E] rounded-2xl border border-[#FFB300]/40 w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          {/* Modal Hero Banner */}
+          <div className="relative h-48 bg-neutral-900 border-b border-[#2C2C2C] overflow-hidden">
+            <img
+              src={resolveTempleImageUrl(viewingTempleItem.heroImageUrl || viewingTempleItem.thumbnailUrl)}
+              alt={viewingTempleItem.name}
+              className="w-full h-full object-cover"
+              onError={(e: any) => {
+                e.currentTarget.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
+              }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#1E1E1E] via-transparent to-black/40" />
+            <button
+              type="button"
+              onClick={() => {
+                setIsViewingTemple(false);
+                setViewingTempleItem(null);
+              }}
+              className="absolute top-3 right-3 text-white bg-black/60 hover:bg-black p-1.5 rounded-full transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="absolute bottom-3 left-4 right-4">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/90 text-amber-300 border border-amber-800/60 mb-1">
+                🕉️ {viewingTempleItem.deityName || viewingTempleItem.deityId || 'Lord Ayyappa'}
+              </span>
+              <h2 className="text-xl font-extrabold text-white drop-shadow">
+                {viewingTempleItem.name}
+              </h2>
+              {viewingTempleItem.originalName && viewingTempleItem.originalName !== viewingTempleItem.name && (
+                <p className="text-xs text-amber-300/90 font-medium">
+                  English: {viewingTempleItem.originalName}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Modal Body */}
+          <div className="p-6 space-y-5 text-xs text-gray-300">
+            {/* Location & Timings Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#141414] p-4 rounded-xl border border-[#2C2C2C]">
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-orange-400" />
+                  <span>Sacred Location</span>
+                </h4>
+                <p className="font-semibold text-gray-200">{viewingTempleItem.city}, {viewingTempleItem.state}</p>
+                {viewingTempleItem.district && <p className="text-gray-400">District: {viewingTempleItem.district}</p>}
+                {viewingTempleItem.address && <p className="text-gray-400 mt-1 leading-relaxed">{viewingTempleItem.address}</p>}
+                {viewingTempleItem.pincode && <p className="text-gray-500">Pincode: {viewingTempleItem.pincode}</p>}
+              </div>
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Darshan Timings</span>
+                </h4>
+                {viewingTempleItem.timings ? (
+                  <div className="space-y-1">
+                    {viewingTempleItem.timings.morning && (
+                      <p><strong className="text-gray-200">Morning:</strong> {viewingTempleItem.timings.morning}</p>
+                    )}
+                    {viewingTempleItem.timings.evening && (
+                      <p><strong className="text-gray-200">Evening:</strong> {viewingTempleItem.timings.evening}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-gray-500 italic">Open Daily for Pilgrims</p>
+                )}
+                {viewingTempleItem.hasLiveDarshan && (
+                  <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-950/80 border border-rose-800/40 text-rose-300 text-[11px] font-bold">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                    <span>Live Darshan Broadcast Available</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* About & History */}
+            {viewingTempleItem.about && (
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1">About the Temple</h4>
+                <p className="text-gray-300 leading-relaxed bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
+                  {viewingTempleItem.about}
+                </p>
+              </div>
+            )}
+
+            {viewingTempleItem.history && (
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1">Sacred History & Puranic Context</h4>
+                <p className="text-gray-300 leading-relaxed bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
+                  {viewingTempleItem.history}
+                </p>
+              </div>
+            )}
+
+            {/* Specialities */}
+            {Array.isArray(viewingTempleItem.speciality) && viewingTempleItem.speciality.length > 0 && (
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">Sacred Specialities & Pilgrimage Features</h4>
+                <ul className="space-y-1.5 bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
+                  {viewingTempleItem.speciality.map((s: string, sIdx: number) => (
+                    <li key={sIdx} className="flex items-start gap-2">
+                      <span className="text-amber-400 mt-0.5">•</span>
+                      <span>{s}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Contact Info */}
+            {viewingTempleItem.contact && (viewingTempleItem.contact.phone || viewingTempleItem.contact.email || viewingTempleItem.contact.website) && (
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">Official Devasthanam Contact</h4>
+                <div className="flex flex-wrap gap-3 bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
+                  {viewingTempleItem.contact.phone && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-gray-400">Phone:</span>
+                      <span className="text-gray-200 font-medium">{viewingTempleItem.contact.phone}</span>
+                    </div>
+                  )}
+                  {viewingTempleItem.contact.email && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-gray-400">Email:</span>
+                      <span className="text-gray-200 font-medium">{viewingTempleItem.contact.email}</span>
+                    </div>
+                  )}
+                  {viewingTempleItem.contact.website && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-gray-400">Website:</span>
+                      <a href={viewingTempleItem.contact.website} target="_blank" rel="noopener noreferrer" className="text-amber-400 underline hover:text-amber-300">
+                        {viewingTempleItem.contact.website}
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Footer Actions */}
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C2C2C]">
               <button
                 type="button"
-                onClick={() => openTranslationModal('devotional', editingContentId || undefined, [
-                  { key: 'title', label: 'Verse / Stotra Title', value: contentTitle },
-                  { key: 'sacredText', label: 'Sacred Verse Text', value: contentSacredText, isHtml: true },
-                  { key: 'meaning', label: 'Spiritual Meaning', value: contentMeaning, isHtml: true }
-                ], (trans, lang) => {
-                  if (trans.title) setContentTitle(trans.title);
-                  if (trans.sacredText) setContentSacredText(trans.sacredText);
-                  if (trans.meaning) setContentMeaning(trans.meaning);
-                  if (lang) setSelectedLang(lang);
+                onClick={() => {
+                  setIsViewingTemple(false);
+                  setViewingTempleItem(null);
+                }}
+                className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const t = viewingTempleItem;
+                  setIsViewingTemple(false);
+                  setViewingTempleItem(null);
+                  handleOpenEditTemple(t);
+                }}
+                className="flex items-center gap-1.5 bg-[#FFB300] hover:bg-amber-400 text-black px-4 py-2 rounded-lg text-xs font-bold transition shadow-md"
+              >
+                <Edit className="w-3.5 h-3.5" />
+                <span>Edit Temple</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  {/* SACRED TEMPLE CREATE / EDIT MODAL */ }
+  {
+    isTempleModalOpen && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="bg-[#1E1E1E] rounded-2xl border border-[#2C2C2C] w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          {/* Modal Header */}
+          <div className="flex items-center justify-between p-5 border-b border-[#2C2C2C] bg-[#171717] sticky top-0 z-10">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl" role="img" aria-label="mandir">🛕</span>
+              <div>
+                <h3 className="font-bold text-gray-100 text-base">
+                  {editingTemple ? `Edit Sacred Mandir: ${editingTemple.name}` : 'Register a Holy Mandir'}
+                </h3>
+                <p className="text-[11px] text-gray-400">
+                  Submit temple details, sanctum heritage, and contact information for Super Admin verification and inclusion in the Saranam Ayyappa sacred directory.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsTempleModalOpen(false)}
+              className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Modal Form */}
+          <form onSubmit={handleSaveTemple} className="p-6 space-y-6">
+
+            {/* SECTION 1: TEMPLE IDENTITY & CLASSIFICATION */}
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-amber-400" />
+                <span>1. Temple Identity &amp; Classification</span>
+              </h4>
+
+              {/* TEMPLE CLASSIFICATION CARDS */}
+              <div className="bg-[#141414] p-4 rounded-xl border border-[#2C2C2C] space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-amber-400">
+                    Select Temple Classification / Type <span className="text-rose-500">*</span>
+                  </label>
+                  <p className="text-[11px] text-gray-400 mt-0.5">
+                    Indicate whether this is an independent Main Temple, a Sub Temple (branch/subsidiary shrine), or part of a multi temple trust complex.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    {
+                      id: 'MAIN_TEMPLE',
+                      name: 'Main Temple',
+                      desc: 'Primary institutional sanctum with full sanctum and daily scheduled poojas.',
+                    },
+                    {
+                      id: 'SUB_TEMPLE',
+                      name: 'Sub Temple',
+                      desc: 'Branch temple or subsidiary shrine affiliated to a central trust.',
+                    },
+                    {
+                      id: 'MULTI_TEMPLE',
+                      name: 'Multi-Deity Temple Complex',
+                      desc: 'Grand religious complex housing multiple sanctums and deities.',
+                    },
+                    {
+                      id: 'COMMUNITY_TEMPLE',
+                      name: 'Community Temple',
+                      desc: 'Locally organized bhajana mandiram or residential colony shrine.',
+                    },
+                    {
+                      id: 'HERITAGE_SHRINE',
+                      name: 'Heritage Shrine',
+                      desc: 'Ancient historic pilgrimage site or forest shrine.',
+                    },
+                  ].map((type) => {
+                    const isSelected = templeForm.templeType === type.id;
+                    return (
+                      <button
+                        key={type.id}
+                        type="button"
+                        onClick={() => setTempleForm({ ...templeForm, templeType: type.id })}
+                        className={`text-left p-3 rounded-lg border transition-all flex flex-col justify-between ${isSelected
+                          ? 'bg-amber-950/40 border-[#FFB300] shadow-md ring-1 ring-[#FFB300]/50'
+                          : 'bg-[#1C1C1C] border-[#2C2C2C] hover:border-neutral-600'
+                          }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-xs text-gray-100 flex items-center gap-1.5">
+                            <Landmark className="w-3.5 h-3.5 text-amber-400" />
+                            <span>{type.name}</span>
+                          </span>
+                          {isSelected && (
+                            <span className="text-amber-400 font-extrabold text-sm">✓</span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-gray-400 leading-snug">{type.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Identity Fields Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Temple Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Sri Ayyappa Swamy Temple"
+                    value={templeForm.name}
+                    onChange={(e) => setTempleForm({ ...templeForm, name: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Alternate / Local Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Hill Shrine Mandir"
+                    value={templeForm.alternateName}
+                    onChange={(e) => setTempleForm({ ...templeForm, alternateName: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Primary Presiding Deity <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={templeForm.deityName}
+                    onChange={(e) => setTempleForm({ ...templeForm, deityName: e.target.value, deityId: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-amber-400 focus:outline-none focus:border-[#FFB300]"
+                  >
+                    {[
+                      'Lord Ayyappa', 'Lord Venkateswara', 'Lord Shiva', 'Goddess Meenakshi',
+                      'Goddess Kanaka Durga', 'Lord Murugan', 'Lord Ganesha', 'Lord Rama',
+                      'Lord Hanuman', 'Lord Krishna', 'Other Holy Deity'
+                    ].map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    State <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={templeForm.state}
+                    onChange={(e) => setTempleForm({ ...templeForm, state: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  >
+                    {[
+                      'Andhra Pradesh', 'Telangana', 'Kerala', 'Tamil Nadu', 'Karnataka',
+                      'Maharashtra', 'Uttar Pradesh', 'Uttarakhand', 'Odisha', 'Gujarat',
+                      'Madhya Pradesh', 'West Bengal', 'Rajasthan', 'Delhi', 'Other'
+                    ].map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    City / Town <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Hyderabad"
+                    value={templeForm.city}
+                    onChange={(e) => setTempleForm({ ...templeForm, city: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    District
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="District name"
+                    value={templeForm.district}
+                    onChange={(e) => setTempleForm({ ...templeForm, district: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Full Temple Address &amp; Landmarks
+                </label>
+                <input
+                  type="text"
+                  placeholder="Door number, Street, Near landmark, Pincode"
+                  value={templeForm.address}
+                  onChange={(e) => setTempleForm({ ...templeForm, address: e.target.value })}
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+            </div>
+
+            {/* TEMPLE GOPURAM / BANNER IMAGE VIA FILE UPLOAD */}
+            <div className="bg-[#141414] p-4 rounded-xl border border-[#2C2C2C] space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-orange-400" />
+                  <span>Temple Gopuram / Banner Image (File Upload)</span>
+                </label>
+                <span className="text-[11px] text-gray-500">Supports JPG, PNG, WebP (Max 5MB)</span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                {/* Image Preview Box */}
+                <div className="w-36 h-24 rounded-lg overflow-hidden bg-neutral-900 border border-[#2C2C2C] relative flex-shrink-0 flex items-center justify-center shadow-inner">
+                  {templeForm.heroImageUrl ? (
+                    <img
+                      src={resolveTempleImageUrl(templeForm.heroImageUrl)}
+                      alt="Temple Preview"
+                      className="w-full h-full object-cover"
+                      onError={(e: any) => {
+                        e.currentTarget.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
+                      }}
+                    />
+                  ) : (
+                    <div className="text-center p-2 text-gray-500">
+                      <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-50" />
+                      <span className="text-[10px]">No Image Selected</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Upload Controls */}
+                <div className="flex-1 w-full space-y-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <label className="cursor-pointer bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 shadow-sm">
+                      <Upload className="w-4 h-4" />
+                      <span>Choose Image File</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleTempleImageUpload(file);
+                        }}
+                      />
+                    </label>
+
+                    {templeForm.heroImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setTempleForm({ ...templeForm, heroImageUrl: '', thumbnailUrl: '' })}
+                        className="text-xs text-rose-400 hover:text-rose-300 underline font-medium px-2 py-1"
+                      >
+                        Remove Image
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    type="text"
+                    placeholder="Or paste image URL (e.g. /images/temples/banner-sabarimala-hd.png)"
+                    value={templeForm.heroImageUrl}
+                    onChange={(e) => setTempleForm({ ...templeForm, heroImageUrl: e.target.value, thumbnailUrl: e.target.value })}
+                    className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SECTION 2: SACRED HERITAGE & DETAILS */}
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-amber-400" />
+                <span>2. Sacred Heritage &amp; Details</span>
+              </h4>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  One-line Devotional Summary
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Ancient hill shrine venerated for 41-day Mandala vratham and divine tranquility."
+                  value={templeForm.shortDescription}
+                  onChange={(e) => setTempleForm({ ...templeForm, shortDescription: e.target.value })}
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  About the Temple <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="Comprehensive description of the temple sanctum, atmosphere, and traditions..."
+                  value={templeForm.about}
+                  onChange={(e) => setTempleForm({ ...templeForm, about: e.target.value })}
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Sacred History &amp; Origins
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Ancient historical roots, royal patronage, puranic accounts..."
+                  value={templeForm.history}
+                  onChange={(e) => setTempleForm({ ...templeForm, history: e.target.value })}
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  Spiritual Speciality &amp; Architectural Highlights
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Distinctive features, Neyyabhishekam, holy steps, sacred theertham..."
+                  value={templeForm.speciality}
+                  onChange={(e) => setTempleForm({ ...templeForm, speciality: e.target.value })}
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+            </div>
+
+            {/* SECTION 3: OFFICIAL ADMINISTRATIVE CONTACT */}
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-amber-400" />
+                <span>3. Official Administrative Contact</span>
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Office Phone / Helpline
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="+91 0800 000000"
+                    value={templeForm.officePhone || templeForm.phone}
+                    onChange={(e) => setTempleForm({ ...templeForm, officePhone: e.target.value, phone: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Official Email
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="contact@mandirtrust.org"
+                    value={templeForm.officialEmail || templeForm.email}
+                    onChange={(e) => setTempleForm({ ...templeForm, officialEmail: e.target.value, email: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Official Trust Website
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://mandirtrust.org"
+                    value={templeForm.officialWebsite || templeForm.website}
+                    onChange={(e) => setTempleForm({ ...templeForm, officialWebsite: e.target.value, website: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* TIMINGS & REGIONAL NAMES (ADMIN COMPREHENSIVE SETTINGS) */}
+            <div className="space-y-4 pt-2">
+              <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-400" />
+                <span>Sanctum Timings &amp; Portal Visibility</span>
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">Morning Darshan Timings</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 03:00 AM – 01:00 PM"
+                    value={templeForm.morningTimings}
+                    onChange={(e) => setTempleForm({ ...templeForm, morningTimings: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">Evening Darshan Timings</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 03:00 PM – 11:00 PM"
+                    value={templeForm.eveningTimings}
+                    onChange={(e) => setTempleForm({ ...templeForm, eveningTimings: e.target.value })}
+                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                  />
+                </div>
+              </div>
+
+              {/* Multilingual Names Grid */}
+              <div className="bg-[#141414] p-4 rounded-xl border border-[#2C2C2C] space-y-3">
+                <h5 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Regional Local Names</span>
+                </h5>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-gray-400 mb-1">Telugu (తెలుగు)</label>
+                    <input
+                      type="text"
+                      placeholder="శబరిమల శ్రీ ధర్మశాస్త దేవాలయం"
+                      value={templeForm.teName}
+                      onChange={(e) => setTempleForm({ ...templeForm, teName: e.target.value })}
+                      className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-gray-400 mb-1">Kannada (ಕನ್ನಡ)</label>
+                    <input
+                      type="text"
+                      placeholder="ಶಬರಿಮಲೆ ಶ್ರೀ ಧರ್ಮಶಾಸ್ತಾ ದೇವಾಲಯ"
+                      value={templeForm.knName}
+                      onChange={(e) => setTempleForm({ ...templeForm, knName: e.target.value })}
+                      className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-gray-400 mb-1">Tamil (தமிழ்)</label>
+                    <input
+                      type="text"
+                      placeholder="சபரிமலை ஸ்ரீ தர்மசாஸ்தா திருக்கோயில்"
+                      value={templeForm.taName}
+                      onChange={(e) => setTempleForm({ ...templeForm, taName: e.target.value })}
+                      className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-gray-400 mb-1">Malayalam (മലയാളം)</label>
+                    <input
+                      type="text"
+                      placeholder="ശബരിമല ശ്രീ ധർമ്മശാസ്താ ക്ഷേത്രം"
+                      value={templeForm.mlName}
+                      onChange={(e) => setTempleForm({ ...templeForm, mlName: e.target.value })}
+                      className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-gray-400 mb-1">Hindi (हिन्दी)</label>
+                    <input
+                      type="text"
+                      placeholder="सबरीमाला श्री धर्मशास्ता मंदिर"
+                      value={templeForm.hiName}
+                      onChange={(e) => setTempleForm({ ...templeForm, hiName: e.target.value })}
+                      className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Status Toggles */}
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <div className="flex items-center gap-6">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={templeForm.isActive}
+                      onChange={(e) => setTempleForm({ ...templeForm, isActive: e.target.checked })}
+                      className="rounded bg-[#141414] border-[#2C2C2C] text-[#FFB300] focus:ring-0"
+                    />
+                    <span className="text-xs text-gray-200 font-semibold">Published &amp; Active in Sacred Directory</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={templeForm.hasLiveDarshan}
+                      onChange={(e) => setTempleForm({ ...templeForm, hasLiveDarshan: e.target.checked })}
+                      className="rounded bg-[#141414] border-[#2C2C2C] text-rose-500 focus:ring-0"
+                    />
+                    <span className="text-xs text-rose-300 font-semibold">Live Darshan Stream Available</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Buttons */}
+            <div className="flex items-center justify-end gap-3 pt-5 border-t border-[#2C2C2C]">
+              <button
+                type="button"
+                onClick={() => setIsTempleModalOpen(false)}
+                className="px-5 py-2.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-gray-200 transition bg-neutral-900 border border-[#2C2C2C]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingTemple}
+                className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-500 text-white px-6 py-2.5 rounded-lg text-xs font-bold transition shadow-lg shadow-orange-950/50 flex items-center gap-2 disabled:opacity-50"
+              >
+                <CheckCircle className="w-4 h-4" />
+                <span>{isSavingTemple ? 'Saving to Database...' : editingTemple ? 'Update Sacred Temple' : 'Submit for Verification'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  {/* TEMPLE TYPE CREATE / EDIT MODAL */ }
+  {
+    isTempleTypeModalOpen && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] w-full max-w-lg overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-150">
+          <div className="flex items-center justify-between p-5 border-b border-[#2C2C2C]">
+            <div className="flex items-center gap-2">
+              <Landmark className="w-5 h-5 text-orange-400" />
+              <h3 className="font-bold text-gray-100 text-sm">
+                {editingTempleType ? `Edit Temple Type: ${editingTempleType.name}` : 'Create New Temple Type'}
+              </h3>
+            </div>
+            <button
+              onClick={() => setIsTempleTypeModalOpen(false)}
+              className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSaveTempleType} className="p-6 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                Temple Type Identifier (Code Key)
+              </label>
+              <input
+                type="text"
+                required
+                disabled={!!editingTempleType}
+                placeholder="e.g. MAIN_TEMPLE, SUB_TEMPLE, MULTI_TEMPLE"
+                value={templeTypeForm.id}
+                onChange={(e) => setTempleTypeForm({ ...templeTypeForm, id: e.target.value })}
+                className="w-full bg-[#141414] border border-[#2C2C2C] disabled:opacity-50 disabled:bg-neutral-900 rounded-lg px-3.5 py-2.5 text-xs text-gray-100 font-mono focus:outline-none focus:border-[#FFB300]"
+              />
+              <p className="text-[11px] text-gray-500 mt-1">Unique alphanumeric key used by system APIs (e.g. MULTI_TEMPLE).</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                Display Name *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Main Temple, Sub Temple, Multi Temple..."
+                value={templeTypeForm.name}
+                onChange={(e) => setTempleTypeForm({ ...templeTypeForm, name: e.target.value })}
+                className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                Description &amp; Sanctum Scope
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Explain when a devotee or Dharma Kartha selects this temple type..."
+                value={templeTypeForm.description}
+                onChange={(e) => setTempleTypeForm({ ...templeTypeForm, description: e.target.value })}
+                className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            <div className="flex justify-between items-center gap-3 pt-3 border-t border-[#2C2C2C]">
+              <button
+                type="button"
+                onClick={() => openTranslationModal('temple_types', templeTypeForm.id || undefined, [
+                  { key: 'name', label: 'Display Name', value: templeTypeForm.name },
+                  { key: 'description', label: 'Description', value: templeTypeForm.description }
+                ], (trans) => {
+                  setTempleTypeForm(prev => ({
+                    ...prev,
+                    name: trans.name || prev.name,
+                    description: trans.description || prev.description
+                  }));
                 })}
                 className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
               >
@@ -11307,1636 +14789,492 @@ export default function EnterpriseSuperAdminDashboard() {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setIsContentModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSaveContent}
-                  className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition"
-                >
-                  {editingContentId ? 'Update Sacred Verse' : 'Save Sacred Verse'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Dialog for Festival Create & Edit */}
-      {isFestivalModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-2 border-b border-[#2C2C2C]">
-              <h3 className="text-base font-bold text-[#FFB300] flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-orange-400" />
-                <span>{editingFestivalId ? `Edit Festival (#${editingFestivalId})` : 'Create Sabarimala Festival / Observance'}</span>
-              </h3>
-              <button
-                onClick={() => setIsFestivalModalOpen(false)}
-                className="text-gray-400 hover:text-gray-200 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1">
-                  Festival Name <span className="text-red-400">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={festivalName}
-                  onChange={(e) => setFestivalName(e.target.value)}
-                  placeholder="e.g. మండల పూజ (Mandala Pooja)"
-                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 font-semibold focus:outline-none focus:border-[#FFB300]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-gray-300 uppercase mb-1">
-                    Annual / Observance Date <span className="text-red-400">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={festivalDate}
-                    onChange={(e) => setFestivalDate(e.target.value)}
-                    className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-gray-300 uppercase mb-1">
-                    Slug / URL Identifier
-                  </label>
-                  <input
-                    type="text"
-                    value={festivalSlug}
-                    onChange={(e) => setFestivalSlug(e.target.value)}
-                    placeholder="e.g. mandala-pooja-finale"
-                    className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 font-mono focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-300 uppercase mb-1">
-                  Source & Observance Note
-                </label>
-                <textarea
-                  rows={3}
-                  value={festivalNote}
-                  onChange={(e) => setFestivalNote(e.target.value)}
-                  placeholder="Sabarimala Devaswom verified calendar, sacred rituals, or temple tradition note..."
-                  className="w-full bg-[#121212] border border-[#2C2C2C] rounded-lg px-3 py-2 text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="festivalPublishToggle"
-                  checked={festivalIsPublished}
-                  onChange={(e) => setFestivalIsPublished(e.target.checked)}
-                  className="rounded bg-[#121212] border-[#2C2C2C] text-orange-500 focus:ring-0 w-4 h-4"
-                />
-                <label htmlFor="festivalPublishToggle" className="text-gray-300 font-semibold cursor-pointer">
-                  Publish to mobile app & devotee calendar
-                </label>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#2C2C2C]">
-              <button
-                type="button"
-                onClick={() => openTranslationModal('festivals', editingFestivalId ?? undefined, [
-                  { key: 'name', label: 'Festival Name', value: festivalName },
-                  { key: 'description', label: 'Source & Observance Note', value: festivalNote }
-                ], (trans) => {
-                  if (trans.name) setFestivalName(trans.name);
-                  if (trans.description) setFestivalNote(trans.description);
-                })}
-                className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>✨ Auto-Translate</span>
-              </button>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsFestivalModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSaveFestival}
-                  disabled={isSavingFestival}
-                  className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition disabled:opacity-50"
-                >
-                  {isSavingFestival ? 'Saving...' : editingFestivalId ? 'Update Festival' : 'Create Festival'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Dialog for View Festival By ID */}
-      {isViewFestivalModalOpen && selectedViewFestival && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-[#2C2C2C]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-orange-600/20 border border-orange-500/30 flex items-center justify-center text-orange-400">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-gray-100">
-                    {selectedViewFestival.translations?.find((t: any) => t.language?.code === selectedLang)?.name || selectedViewFestival.name || selectedViewFestival.slug}
-                  </h3>
-                  <p className="text-[11px] font-mono text-amber-400">Festival ID: #{selectedViewFestival.id}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsViewFestivalModalOpen(false)}
-                className="text-gray-400 hover:text-gray-200 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3 bg-[#141414] p-3 rounded-lg border border-[#2C2C2C]">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-gray-400 block mb-0.5">Annual Observance Date</span>
-                  <span className="font-mono text-amber-300 font-semibold text-sm">
-                    📅 {new Date(selectedViewFestival.festivalDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-gray-400 block mb-0.5">Publish Status</span>
-                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${selectedViewFestival.isPublished !== false
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-neutral-700 text-gray-300'
-                    }`}>
-                    {selectedViewFestival.isPublished !== false ? 'Published & Active' : 'Draft / Archived'}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1">URL Identifier (Slug)</span>
-                <span className="font-mono text-gray-200 bg-[#141414] px-2.5 py-1 rounded border border-[#2C2C2C] inline-block">
-                  {selectedViewFestival.slug}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1">Source & Observance Note</span>
-                <div className="bg-[#141414] p-3 rounded-lg border border-[#2C2C2C] text-gray-300 leading-relaxed">
-                  {selectedViewFestival.sourceNote || 'No specific observance notes provided.'}
-                </div>
-              </div>
-
-              {selectedViewFestival.translations && selectedViewFestival.translations.length > 0 && (
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-gray-400 block mb-1.5">
-                    Multilingual Translations ({selectedViewFestival.translations.length})
-                  </span>
-                  <div className="bg-[#141414] rounded-lg border border-[#2C2C2C] divide-y divide-[#2C2C2C] max-h-40 overflow-y-auto">
-                    {selectedViewFestival.translations.map((t: any, idx: number) => (
-                      <div key={idx} className="p-2.5 flex items-start justify-between gap-3 text-[11px]">
-                        <div>
-                          <div className="font-semibold text-gray-100">{t.name}</div>
-                          {t.description && <div className="text-gray-400 text-[10px] mt-0.5">{t.description}</div>}
-                        </div>
-                        <span className="px-2 py-0.5 bg-neutral-800 text-amber-300 rounded font-mono text-[10px] uppercase shrink-0">
-                          {t.language?.code || t.language?.name || 'Local'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between pt-4 border-t border-[#2C2C2C]">
-              <button
-                onClick={() => {
-                  const target = selectedViewFestival;
-                  setIsViewFestivalModalOpen(false);
-                  handleOpenEditFestival(target);
-                }}
-                className="flex items-center gap-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 px-4 py-2 rounded-lg text-xs font-semibold transition"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                <span>Edit Festival</span>
-              </button>
-
-              <button
-                onClick={() => setIsViewFestivalModalOpen(false)}
-                className="bg-[#2C2C2C] hover:bg-[#383838] text-gray-200 px-5 py-2 rounded-lg text-xs font-semibold transition"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Dialog for View & Reply Ticket */}
-      {isTicketModalOpen && selectedTicket && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/40 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between border-b border-[#2C2C2C] pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-bold text-[#FFB300]">{selectedTicket.ticket_number}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${selectedTicket.status === 'OPEN' ? 'bg-amber-950/60 text-amber-300 border-amber-800/40' :
-                    selectedTicket.status === 'IN_PROGRESS' ? 'bg-sky-950/60 text-sky-300 border-sky-800/40' :
-                      selectedTicket.status === 'RESOLVED' ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/40' :
-                        'bg-neutral-800 text-gray-400 border-neutral-700'
-                    }`}>
-                    {selectedTicket.status}
-                  </span>
-                  <span className="text-[10px] text-gray-400 font-mono">
-                    Priority: {selectedTicket.priority || 'MEDIUM'}
-                  </span>
-                </div>
-                <h3 className="text-base font-bold text-gray-100 mt-1">{selectedTicket.subject}</h3>
-              </div>
-              <button
-                onClick={() => setIsTicketModalOpen(false)}
-                className="text-gray-400 hover:text-gray-200 p-1 rounded-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Devotee Information Card */}
-            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 text-xs space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252525] pb-2">
-                <div>
-                  <span className="text-gray-400 uppercase text-[10px] font-semibold block">Devotee Name</span>
-                  <span className="font-bold text-gray-100 text-sm">{selectedTicket.user_name}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase text-[10px] font-semibold block">Role</span>
-                  <span className="font-mono text-amber-400 font-semibold">{selectedTicket.user_role || 'DEVOTEE'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase text-[10px] font-semibold block">Phone</span>
-                  <span className="font-mono text-gray-200">{selectedTicket.user_phone || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 uppercase text-[10px] font-semibold block">Email</span>
-                  <span className="font-mono text-gray-200">{selectedTicket.user_email || '—'}</span>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-gray-400 uppercase text-[10px] font-semibold block mb-1">Inquiry / Issue Description</span>
-                <div className="p-3 bg-[#1A1A1A] border border-[#2C2C2C] rounded-lg text-gray-200 whitespace-pre-wrap leading-relaxed">
-                  {selectedTicket.message}
-                </div>
-              </div>
-            </div>
-
-            {/* Administrative Resolution & Response */}
-            <div className="space-y-3">
-              <label className="block text-xs font-semibold text-gray-300 uppercase">
-                Official Administrative Response / Action Taken
-              </label>
-              <textarea
-                rows={4}
-                value={ticketReplyText}
-                onChange={(e) => setTicketReplyText(e.target.value)}
-                placeholder="Type resolution message or notes sent to devotee..."
-                className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-              />
-            </div>
-
-            {/* Quick Status Changers */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#2C2C2C]">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-gray-400 font-semibold uppercase">Set Status:</span>
-                <button
-                  onClick={() => handleUpdateTicketStatus(selectedTicket.id, 'IN_PROGRESS')}
-                  disabled={isUpdatingTicket}
-                  className="px-3 py-1.5 bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800/40 rounded-lg text-xs font-semibold transition"
-                >
-                  In Progress
-                </button>
-                <button
-                  onClick={() => handleUpdateTicketStatus(selectedTicket.id, 'RESOLVED')}
-                  disabled={isUpdatingTicket}
-                  className="px-3 py-1.5 bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-800/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-                >
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span>Mark Resolved</span>
-                </button>
-                <button
-                  onClick={() => handleUpdateTicketStatus(selectedTicket.id, 'CLOSED')}
-                  disabled={isUpdatingTicket}
-                  className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-gray-300 border border-neutral-700 rounded-lg text-xs font-semibold transition"
-                >
-                  Close
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsTicketModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
-                >
-                  Close Dialog
-                </button>
-                <button
-                  onClick={() => handleUpdateTicketStatus(selectedTicket.id, selectedTicket.status)}
-                  disabled={isUpdatingTicket}
-                  className="bg-[#D84315] hover:bg-[#BF360C] text-white px-5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-md"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isUpdatingTicket ? 'Saving...' : 'Save Resolution'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SACRED TEMPLE VIEW DETAILS MODAL */}
-      {isViewingTemple && viewingTempleItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#1E1E1E] rounded-2xl border border-[#FFB300]/40 w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Hero Banner */}
-            <div className="relative h-48 bg-neutral-900 border-b border-[#2C2C2C] overflow-hidden">
-              <img
-                src={resolveTempleImageUrl(viewingTempleItem.heroImageUrl || viewingTempleItem.thumbnailUrl)}
-                alt={viewingTempleItem.name}
-                className="w-full h-full object-cover"
-                onError={(e: any) => {
-                  e.currentTarget.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
-                }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1E1E1E] via-transparent to-black/40" />
-              <button
-                type="button"
-                onClick={() => {
-                  setIsViewingTemple(false);
-                  setViewingTempleItem(null);
-                }}
-                className="absolute top-3 right-3 text-white bg-black/60 hover:bg-black p-1.5 rounded-full transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <div className="absolute bottom-3 left-4 right-4">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-950/90 text-amber-300 border border-amber-800/60 mb-1">
-                  🕉️ {viewingTempleItem.deityName || viewingTempleItem.deityId || 'Lord Ayyappa'}
-                </span>
-                <h2 className="text-xl font-extrabold text-white drop-shadow">
-                  {viewingTempleItem.name}
-                </h2>
-                {viewingTempleItem.originalName && viewingTempleItem.originalName !== viewingTempleItem.name && (
-                  <p className="text-xs text-amber-300/90 font-medium">
-                    English: {viewingTempleItem.originalName}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 space-y-5 text-xs text-gray-300">
-              {/* Location & Timings Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#141414] p-4 rounded-xl border border-[#2C2C2C]">
-                <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5 flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-orange-400" />
-                    <span>Sacred Location</span>
-                  </h4>
-                  <p className="font-semibold text-gray-200">{viewingTempleItem.city}, {viewingTempleItem.state}</p>
-                  {viewingTempleItem.district && <p className="text-gray-400">District: {viewingTempleItem.district}</p>}
-                  {viewingTempleItem.address && <p className="text-gray-400 mt-1 leading-relaxed">{viewingTempleItem.address}</p>}
-                  {viewingTempleItem.pincode && <p className="text-gray-500">Pincode: {viewingTempleItem.pincode}</p>}
-                </div>
-                <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Darshan Timings</span>
-                  </h4>
-                  {viewingTempleItem.timings ? (
-                    <div className="space-y-1">
-                      {viewingTempleItem.timings.morning && (
-                        <p><strong className="text-gray-200">Morning:</strong> {viewingTempleItem.timings.morning}</p>
-                      )}
-                      {viewingTempleItem.timings.evening && (
-                        <p><strong className="text-gray-200">Evening:</strong> {viewingTempleItem.timings.evening}</p>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-gray-500 italic">Open Daily for Pilgrims</p>
-                  )}
-                  {viewingTempleItem.hasLiveDarshan && (
-                    <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-950/80 border border-rose-800/40 text-rose-300 text-[11px] font-bold">
-                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                      <span>Live Darshan Broadcast Available</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* About & History */}
-              {viewingTempleItem.about && (
-                <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1">About the Temple</h4>
-                  <p className="text-gray-300 leading-relaxed bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
-                    {viewingTempleItem.about}
-                  </p>
-                </div>
-              )}
-
-              {viewingTempleItem.history && (
-                <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1">Sacred History & Puranic Context</h4>
-                  <p className="text-gray-300 leading-relaxed bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
-                    {viewingTempleItem.history}
-                  </p>
-                </div>
-              )}
-
-              {/* Specialities */}
-              {Array.isArray(viewingTempleItem.speciality) && viewingTempleItem.speciality.length > 0 && (
-                <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">Sacred Specialities & Pilgrimage Features</h4>
-                  <ul className="space-y-1.5 bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
-                    {viewingTempleItem.speciality.map((s: string, sIdx: number) => (
-                      <li key={sIdx} className="flex items-start gap-2">
-                        <span className="text-amber-400 mt-0.5">•</span>
-                        <span>{s}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Contact Info */}
-              {viewingTempleItem.contact && (viewingTempleItem.contact.phone || viewingTempleItem.contact.email || viewingTempleItem.contact.website) && (
-                <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">Official Devasthanam Contact</h4>
-                  <div className="flex flex-wrap gap-3 bg-[#141414] p-3.5 rounded-lg border border-[#2C2C2C]">
-                    {viewingTempleItem.contact.phone && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-gray-400">Phone:</span>
-                        <span className="text-gray-200 font-medium">{viewingTempleItem.contact.phone}</span>
-                      </div>
-                    )}
-                    {viewingTempleItem.contact.email && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-gray-400">Email:</span>
-                        <span className="text-gray-200 font-medium">{viewingTempleItem.contact.email}</span>
-                      </div>
-                    )}
-                    {viewingTempleItem.contact.website && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-gray-400">Website:</span>
-                        <a href={viewingTempleItem.contact.website} target="_blank" rel="noopener noreferrer" className="text-amber-400 underline hover:text-amber-300">
-                          {viewingTempleItem.contact.website}
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Footer Actions */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#2C2C2C]">
-                <button
                   type="button"
-                  onClick={() => {
-                    setIsViewingTemple(false);
-                    setViewingTempleItem(null);
-                  }}
+                  onClick={() => setIsTempleTypeModalOpen(false)}
                   className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const t = viewingTempleItem;
-                    setIsViewingTemple(false);
-                    setViewingTempleItem(null);
-                    handleOpenEditTemple(t);
-                  }}
-                  className="flex items-center gap-1.5 bg-[#FFB300] hover:bg-amber-400 text-black px-4 py-2 rounded-lg text-xs font-bold transition shadow-md"
-                >
-                  <Edit className="w-3.5 h-3.5" />
-                  <span>Edit Temple</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SACRED TEMPLE CREATE / EDIT MODAL */}
-      {isTempleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-[#1E1E1E] rounded-2xl border border-[#2C2C2C] w-full max-w-4xl max-h-[92vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between p-5 border-b border-[#2C2C2C] bg-[#171717] sticky top-0 z-10">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl" role="img" aria-label="mandir">🛕</span>
-                <div>
-                  <h3 className="font-bold text-gray-100 text-base">
-                    {editingTemple ? `Edit Sacred Mandir: ${editingTemple.name}` : 'Register a Holy Mandir'}
-                  </h3>
-                  <p className="text-[11px] text-gray-400">
-                    Submit temple details, sanctum heritage, and contact information for Super Admin verification and inclusion in the Saranam Ayyappa sacred directory.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsTempleModalOpen(false)}
-                className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <form onSubmit={handleSaveTemple} className="p-6 space-y-6">
-
-              {/* SECTION 1: TEMPLE IDENTITY & CLASSIFICATION */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
-                  <Landmark className="w-4 h-4 text-amber-400" />
-                  <span>1. Temple Identity &amp; Classification</span>
-                </h4>
-
-                {/* TEMPLE CLASSIFICATION CARDS */}
-                <div className="bg-[#141414] p-4 rounded-xl border border-[#2C2C2C] space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold text-amber-400">
-                      Select Temple Classification / Type <span className="text-rose-500">*</span>
-                    </label>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Indicate whether this is an independent Main Temple, a Sub Temple (branch/subsidiary shrine), or part of a multi temple trust complex.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        id: 'MAIN_TEMPLE',
-                        name: 'Main Temple',
-                        desc: 'Primary institutional sanctum with full sanctum and daily scheduled poojas.',
-                      },
-                      {
-                        id: 'SUB_TEMPLE',
-                        name: 'Sub Temple',
-                        desc: 'Branch temple or subsidiary shrine affiliated to a central trust.',
-                      },
-                      {
-                        id: 'MULTI_TEMPLE',
-                        name: 'Multi-Deity Temple Complex',
-                        desc: 'Grand religious complex housing multiple sanctums and deities.',
-                      },
-                      {
-                        id: 'COMMUNITY_TEMPLE',
-                        name: 'Community Temple',
-                        desc: 'Locally organized bhajana mandiram or residential colony shrine.',
-                      },
-                      {
-                        id: 'HERITAGE_SHRINE',
-                        name: 'Heritage Shrine',
-                        desc: 'Ancient historic pilgrimage site or forest shrine.',
-                      },
-                    ].map((type) => {
-                      const isSelected = templeForm.templeType === type.id;
-                      return (
-                        <button
-                          key={type.id}
-                          type="button"
-                          onClick={() => setTempleForm({ ...templeForm, templeType: type.id })}
-                          className={`text-left p-3 rounded-lg border transition-all flex flex-col justify-between ${isSelected
-                            ? 'bg-amber-950/40 border-[#FFB300] shadow-md ring-1 ring-[#FFB300]/50'
-                            : 'bg-[#1C1C1C] border-[#2C2C2C] hover:border-neutral-600'
-                            }`}
-                        >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-xs text-gray-100 flex items-center gap-1.5">
-                              <Landmark className="w-3.5 h-3.5 text-amber-400" />
-                              <span>{type.name}</span>
-                            </span>
-                            {isSelected && (
-                              <span className="text-amber-400 font-extrabold text-sm">✓</span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-gray-400 leading-snug">{type.desc}</p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Identity Fields Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Temple Name <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Sri Ayyappa Swamy Temple"
-                      value={templeForm.name}
-                      onChange={(e) => setTempleForm({ ...templeForm, name: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Alternate / Local Name
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Hill Shrine Mandir"
-                      value={templeForm.alternateName}
-                      onChange={(e) => setTempleForm({ ...templeForm, alternateName: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Primary Presiding Deity <span className="text-rose-500">*</span>
-                    </label>
-                    <select
-                      value={templeForm.deityName}
-                      onChange={(e) => setTempleForm({ ...templeForm, deityName: e.target.value, deityId: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-amber-400 focus:outline-none focus:border-[#FFB300]"
-                    >
-                      {[
-                        'Lord Ayyappa', 'Lord Venkateswara', 'Lord Shiva', 'Goddess Meenakshi',
-                        'Goddess Kanaka Durga', 'Lord Murugan', 'Lord Ganesha', 'Lord Rama',
-                        'Lord Hanuman', 'Lord Krishna', 'Other Holy Deity'
-                      ].map((d) => (
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      State <span className="text-rose-500">*</span>
-                    </label>
-                    <select
-                      value={templeForm.state}
-                      onChange={(e) => setTempleForm({ ...templeForm, state: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    >
-                      {[
-                        'Andhra Pradesh', 'Telangana', 'Kerala', 'Tamil Nadu', 'Karnataka',
-                        'Maharashtra', 'Uttar Pradesh', 'Uttarakhand', 'Odisha', 'Gujarat',
-                        'Madhya Pradesh', 'West Bengal', 'Rajasthan', 'Delhi', 'Other'
-                      ].map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      City / Town <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Hyderabad"
-                      value={templeForm.city}
-                      onChange={(e) => setTempleForm({ ...templeForm, city: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      District
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="District name"
-                      value={templeForm.district}
-                      onChange={(e) => setTempleForm({ ...templeForm, district: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                    Full Temple Address &amp; Landmarks
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Door number, Street, Near landmark, Pincode"
-                    value={templeForm.address}
-                    onChange={(e) => setTempleForm({ ...templeForm, address: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-              </div>
-
-              {/* TEMPLE GOPURAM / BANNER IMAGE VIA FILE UPLOAD */}
-              <div className="bg-[#141414] p-4 rounded-xl border border-[#2C2C2C] space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                    <ImageIcon className="w-4 h-4 text-orange-400" />
-                    <span>Temple Gopuram / Banner Image (File Upload)</span>
-                  </label>
-                  <span className="text-[11px] text-gray-500">Supports JPG, PNG, WebP (Max 5MB)</span>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-4">
-                  {/* Image Preview Box */}
-                  <div className="w-36 h-24 rounded-lg overflow-hidden bg-neutral-900 border border-[#2C2C2C] relative flex-shrink-0 flex items-center justify-center shadow-inner">
-                    {templeForm.heroImageUrl ? (
-                      <img
-                        src={resolveTempleImageUrl(templeForm.heroImageUrl)}
-                        alt="Temple Preview"
-                        className="w-full h-full object-cover"
-                        onError={(e: any) => {
-                          e.currentTarget.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
-                        }}
-                      />
-                    ) : (
-                      <div className="text-center p-2 text-gray-500">
-                        <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-50" />
-                        <span className="text-[10px]">No Image Selected</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Upload Controls */}
-                  <div className="flex-1 w-full space-y-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <label className="cursor-pointer bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 shadow-sm">
-                        <Upload className="w-4 h-4" />
-                        <span>Choose Image File</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) handleTempleImageUpload(file);
-                          }}
-                        />
-                      </label>
-
-                      {templeForm.heroImageUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setTempleForm({ ...templeForm, heroImageUrl: '', thumbnailUrl: '' })}
-                          className="text-xs text-rose-400 hover:text-rose-300 underline font-medium px-2 py-1"
-                        >
-                          Remove Image
-                        </button>
-                      )}
-                    </div>
-
-                    <input
-                      type="text"
-                      placeholder="Or paste image URL (e.g. /images/temples/banner-sabarimala-hd.png)"
-                      value={templeForm.heroImageUrl}
-                      onChange={(e) => setTempleForm({ ...templeForm, heroImageUrl: e.target.value, thumbnailUrl: e.target.value })}
-                      className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* SECTION 2: SACRED HERITAGE & DETAILS */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-amber-400" />
-                  <span>2. Sacred Heritage &amp; Details</span>
-                </h4>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                    One-line Devotional Summary
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Ancient hill shrine venerated for 41-day Mandala vratham and divine tranquility."
-                    value={templeForm.shortDescription}
-                    onChange={(e) => setTempleForm({ ...templeForm, shortDescription: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                    About the Temple <span className="text-rose-500">*</span>
-                  </label>
-                  <textarea
-                    rows={3}
-                    required
-                    placeholder="Comprehensive description of the temple sanctum, atmosphere, and traditions..."
-                    value={templeForm.about}
-                    onChange={(e) => setTempleForm({ ...templeForm, about: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                    Sacred History &amp; Origins
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="Ancient historical roots, royal patronage, puranic accounts..."
-                    value={templeForm.history}
-                    onChange={(e) => setTempleForm({ ...templeForm, history: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                    Spiritual Speciality &amp; Architectural Highlights
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder="Distinctive features, Neyyabhishekam, holy steps, sacred theertham..."
-                    value={templeForm.speciality}
-                    onChange={(e) => setTempleForm({ ...templeForm, speciality: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-              </div>
-
-              {/* SECTION 3: OFFICIAL ADMINISTRATIVE CONTACT */}
-              <div className="space-y-4">
-                <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-amber-400" />
-                  <span>3. Official Administrative Contact</span>
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Office Phone / Helpline
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="+91 0800 000000"
-                      value={templeForm.officePhone || templeForm.phone}
-                      onChange={(e) => setTempleForm({ ...templeForm, officePhone: e.target.value, phone: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Official Email
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="contact@mandirtrust.org"
-                      value={templeForm.officialEmail || templeForm.email}
-                      onChange={(e) => setTempleForm({ ...templeForm, officialEmail: e.target.value, email: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Official Trust Website
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://mandirtrust.org"
-                      value={templeForm.officialWebsite || templeForm.website}
-                      onChange={(e) => setTempleForm({ ...templeForm, officialWebsite: e.target.value, website: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* TIMINGS & REGIONAL NAMES (ADMIN COMPREHENSIVE SETTINGS) */}
-              <div className="space-y-4 pt-2">
-                <h4 className="text-sm font-bold text-[#FFB300] border-b border-[#2C2C2C] pb-2 flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-amber-400" />
-                  <span>Sanctum Timings &amp; Portal Visibility</span>
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">Morning Darshan Timings</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 03:00 AM – 01:00 PM"
-                      value={templeForm.morningTimings}
-                      onChange={(e) => setTempleForm({ ...templeForm, morningTimings: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">Evening Darshan Timings</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 03:00 PM – 11:00 PM"
-                      value={templeForm.eveningTimings}
-                      onChange={(e) => setTempleForm({ ...templeForm, eveningTimings: e.target.value })}
-                      className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                    />
-                  </div>
-                </div>
-
-                {/* Multilingual Names Grid */}
-                <div className="bg-[#141414] p-4 rounded-xl border border-[#2C2C2C] space-y-3">
-                  <h5 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Regional Local Names</span>
-                  </h5>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[11px] text-gray-400 mb-1">Telugu (తెలుగు)</label>
-                      <input
-                        type="text"
-                        placeholder="శబరిమల శ్రీ ధర్మశాస్త దేవాలయం"
-                        value={templeForm.teName}
-                        onChange={(e) => setTempleForm({ ...templeForm, teName: e.target.value })}
-                        className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-gray-400 mb-1">Kannada (ಕನ್ನಡ)</label>
-                      <input
-                        type="text"
-                        placeholder="ಶಬರಿಮಲೆ ಶ್ರೀ ಧರ್ಮಶಾಸ್ತಾ ದೇವಾಲಯ"
-                        value={templeForm.knName}
-                        onChange={(e) => setTempleForm({ ...templeForm, knName: e.target.value })}
-                        className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-gray-400 mb-1">Tamil (தமிழ்)</label>
-                      <input
-                        type="text"
-                        placeholder="சபரிமலை ஸ்ரீ தர்மசாஸ்தா திருக்கோயில்"
-                        value={templeForm.taName}
-                        onChange={(e) => setTempleForm({ ...templeForm, taName: e.target.value })}
-                        className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-gray-400 mb-1">Malayalam (മലയാളം)</label>
-                      <input
-                        type="text"
-                        placeholder="ശബരിമല ശ്രീ ധർമ്മശാസ്താ ക്ഷേത്രം"
-                        value={templeForm.mlName}
-                        onChange={(e) => setTempleForm({ ...templeForm, mlName: e.target.value })}
-                        className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-gray-400 mb-1">Hindi (हिन्दी)</label>
-                      <input
-                        type="text"
-                        placeholder="सबरीमाला श्री धर्मशास्ता मंदिर"
-                        value={templeForm.hiName}
-                        onChange={(e) => setTempleForm({ ...templeForm, hiName: e.target.value })}
-                        className="w-full bg-[#1C1C1C] border border-[#2C2C2C] rounded-lg px-3 py-1.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Status Toggles */}
-                <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                  <div className="flex items-center gap-6">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={templeForm.isActive}
-                        onChange={(e) => setTempleForm({ ...templeForm, isActive: e.target.checked })}
-                        className="rounded bg-[#141414] border-[#2C2C2C] text-[#FFB300] focus:ring-0"
-                      />
-                      <span className="text-xs text-gray-200 font-semibold">Published &amp; Active in Sacred Directory</span>
-                    </label>
-
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={templeForm.hasLiveDarshan}
-                        onChange={(e) => setTempleForm({ ...templeForm, hasLiveDarshan: e.target.checked })}
-                        className="rounded bg-[#141414] border-[#2C2C2C] text-rose-500 focus:ring-0"
-                      />
-                      <span className="text-xs text-rose-300 font-semibold">Live Darshan Stream Available</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-5 border-t border-[#2C2C2C]">
-                <button
-                  type="button"
-                  onClick={() => setIsTempleModalOpen(false)}
-                  className="px-5 py-2.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-gray-200 transition bg-neutral-900 border border-[#2C2C2C]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingTemple}
-                  className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-500 text-white px-6 py-2.5 rounded-lg text-xs font-bold transition shadow-lg shadow-orange-950/50 flex items-center gap-2 disabled:opacity-50"
+                  disabled={isSavingTempleType}
+                  className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-5 py-2.5 rounded-lg text-xs font-bold transition shadow-md flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <CheckCircle className="w-4 h-4" />
-                  <span>{isSavingTemple ? 'Saving to Database...' : editingTemple ? 'Update Sacred Temple' : 'Submit for Verification'}</span>
+                  <Save className="w-4 h-4" />
+                  <span>{isSavingTempleType ? 'Saving...' : editingTempleType ? 'Update Temple Type' : 'Create Temple Type'}</span>
                 </button>
               </div>
-            </form>
-          </div>
+            </div>
+          </form>
         </div>
-      )}
+      </div>
+    )
+  }
 
-      {/* TEMPLE TYPE CREATE / EDIT MODAL */}
-      {isTempleTypeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="bg-[#1E1E1E] rounded-xl border border-[#2C2C2C] w-full max-w-lg overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-150">
-            <div className="flex items-center justify-between p-5 border-b border-[#2C2C2C]">
-              <div className="flex items-center gap-2">
-                <Landmark className="w-5 h-5 text-orange-400" />
-                <h3 className="font-bold text-gray-100 text-sm">
-                  {editingTempleType ? `Edit Temple Type: ${editingTempleType.name}` : 'Create New Temple Type'}
-                </h3>
+  {/* Google Cloud Translation Advanced v3 Modal */ }
+  {/* Modal Dialog for View Panchangam Day Details (View by ID) */ }
+  {
+    isViewPanchangamModalOpen && selectedViewPanchangam && (
+      <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/50 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
+          {/* Header */}
+          <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between bg-[#171717]">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                <Compass className="w-5 h-5" />
               </div>
-              <button
-                onClick={() => setIsTempleTypeModalOpen(false)}
-                className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-neutral-800 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div>
+                <h3 className="text-base font-bold text-[#FFB300]">Vedic Panchangam Day Details</h3>
+                <p className="text-xs text-gray-400">{selectedViewPanchangam.date} • {selectedViewPanchangam.city || panchangamCity}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsViewPanchangamModalOpen(false)}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-neutral-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Scrollable Body */}
+          <div className="p-6 overflow-y-auto space-y-4 text-xs text-gray-300">
+            {/* Badges */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-1 rounded bg-[#252525] border border-[#3A3A3A] font-mono text-gray-300">
+                {selectedViewPanchangam.date}
+              </span>
+              <span className="px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/30 font-semibold text-amber-300">
+                {selectedViewPanchangam.vaaram}
+              </span>
+              <span className="px-2.5 py-1 rounded bg-[#252525] border border-[#3A3A3A] text-gray-300">
+                {selectedViewPanchangam.paksham}
+              </span>
+              {selectedViewPanchangam.isOverride ? (
+                <span className="px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 font-bold text-emerald-400">
+                  MySQL Override #{selectedViewPanchangam.id}
+                </span>
+              ) : (
+                <span className="px-2.5 py-1 rounded bg-neutral-800 border border-neutral-700 text-gray-400">
+                  VSOP87 Ephemeris
+                </span>
+              )}
             </div>
 
-            <form onSubmit={handleSaveTempleType} className="p-6 space-y-4">
+            {/* Samvatsara & Ritu */}
+            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                  Temple Type Identifier (Code Key)
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={!!editingTempleType}
-                  placeholder="e.g. MAIN_TEMPLE, SUB_TEMPLE, MULTI_TEMPLE"
-                  value={templeTypeForm.id}
-                  onChange={(e) => setTempleTypeForm({ ...templeTypeForm, id: e.target.value })}
-                  className="w-full bg-[#141414] border border-[#2C2C2C] disabled:opacity-50 disabled:bg-neutral-900 rounded-lg px-3.5 py-2.5 text-xs text-gray-100 font-mono focus:outline-none focus:border-[#FFB300]"
-                />
-                <p className="text-[11px] text-gray-500 mt-1">Unique alphanumeric key used by system APIs (e.g. MULTI_TEMPLE).</p>
+                <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">Samvatsaram</span>
+                <p className="text-sm font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.samvatsaram || 'Sri Krodhi Naama Samvatsara'}</p>
               </div>
-
               <div>
-                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                  Display Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Main Temple, Sub Temple, Multi Temple..."
-                  value={templeTypeForm.name}
-                  onChange={(e) => setTempleTypeForm({ ...templeTypeForm, name: e.target.value })}
-                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                />
+                <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">Ayana & Ritu</span>
+                <p className="text-sm font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.ayanaRitu || 'Uttarayanam / Shishira Ritu'}</p>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                  Description &amp; Sanctum Scope
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Explain when a devotee or Dharma Kartha selects this temple type..."
-                  value={templeTypeForm.description}
-                  onChange={(e) => setTempleTypeForm({ ...templeTypeForm, description: e.target.value })}
-                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg p-3 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                />
-              </div>
-
-              <div className="flex justify-between items-center gap-3 pt-3 border-t border-[#2C2C2C]">
-                <button
-                  type="button"
-                  onClick={() => openTranslationModal('temple_types', templeTypeForm.id || undefined, [
-                    { key: 'name', label: 'Display Name', value: templeTypeForm.name },
-                    { key: 'description', label: 'Description', value: templeTypeForm.description }
-                  ], (trans) => {
-                    setTempleTypeForm(prev => ({
-                      ...prev,
-                      name: trans.name || prev.name,
-                      description: trans.description || prev.description
-                    }));
-                  })}
-                  className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>✨ Translate (v3)</span>
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsTempleTypeModalOpen(false)}
-                    className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSavingTempleType}
-                    className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-5 py-2.5 rounded-lg text-xs font-bold transition shadow-md flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{isSavingTempleType ? 'Saving...' : editingTempleType ? 'Update Temple Type' : 'Create Temple Type'}</span>
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Google Cloud Translation Advanced v3 Modal */}
-      {/* Modal Dialog for View Panchangam Day Details (View by ID) */}
-      {isViewPanchangamModalOpen && selectedViewPanchangam && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/50 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
-            {/* Header */}
-            <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between bg-[#171717]">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                  <Compass className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-[#FFB300]">Vedic Panchangam Day Details</h3>
-                  <p className="text-xs text-gray-400">{selectedViewPanchangam.date} • {selectedViewPanchangam.city || panchangamCity}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsViewPanchangamModalOpen(false)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-neutral-800 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
 
-            {/* Scrollable Body */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs text-gray-300">
-              {/* Badges */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded bg-[#252525] border border-[#3A3A3A] font-mono text-gray-300">
-                  {selectedViewPanchangam.date}
-                </span>
-                <span className="px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/30 font-semibold text-amber-300">
-                  {selectedViewPanchangam.vaaram}
-                </span>
-                <span className="px-2.5 py-1 rounded bg-[#252525] border border-[#3A3A3A] text-gray-300">
-                  {selectedViewPanchangam.paksham}
-                </span>
-                {selectedViewPanchangam.isOverride ? (
-                  <span className="px-2.5 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 font-bold text-emerald-400">
-                    MySQL Override #{selectedViewPanchangam.id}
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-1 rounded bg-neutral-800 border border-neutral-700 text-gray-400">
-                    VSOP87 Ephemeris
-                  </span>
+            {/* The Primary Limbs */}
+            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 grid grid-cols-2 gap-4">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider block">Tithi</span>
+                <p className="text-base font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.tithi}</p>
+                {selectedViewPanchangam.tithiEndTime && (
+                  <p className="text-gray-400 text-[11px] mt-0.5">Ends at: {selectedViewPanchangam.tithiEndTime}</p>
                 )}
               </div>
-
-              {/* Samvatsara & Ritu */}
-              <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 grid grid-cols-2 gap-3">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">Samvatsaram</span>
-                  <p className="text-sm font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.samvatsaram || 'Sri Krodhi Naama Samvatsara'}</p>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider block">Ayana & Ritu</span>
-                  <p className="text-sm font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.ayanaRitu || 'Uttarayanam / Shishira Ritu'}</p>
-                </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-sky-400 tracking-wider block">Nakshatram</span>
+                <p className="text-base font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.nakshatram}</p>
+                {selectedViewPanchangam.nakshatraEndTime && (
+                  <p className="text-gray-400 text-[11px] mt-0.5">Ends at: {selectedViewPanchangam.nakshatraEndTime}</p>
+                )}
               </div>
+            </div>
 
-              {/* The Primary Limbs */}
-              <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 grid grid-cols-2 gap-4">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider block">Tithi</span>
-                  <p className="text-base font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.tithi}</p>
-                  {selectedViewPanchangam.tithiEndTime && (
-                    <p className="text-gray-400 text-[11px] mt-0.5">Ends at: {selectedViewPanchangam.tithiEndTime}</p>
-                  )}
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-sky-400 tracking-wider block">Nakshatram</span>
-                  <p className="text-base font-bold text-gray-100 mt-0.5">{selectedViewPanchangam.nakshatram}</p>
-                  {selectedViewPanchangam.nakshatraEndTime && (
-                    <p className="text-gray-400 text-[11px] mt-0.5">Ends at: {selectedViewPanchangam.nakshatraEndTime}</p>
-                  )}
-                </div>
+            {/* Sun & Moon Times */}
+            <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 grid grid-cols-2 gap-3">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">Surya Udayam (Sunrise)</span>
+                <p className="text-sm font-semibold text-gray-200 mt-0.5">☀️ {selectedViewPanchangam.sunrise}</p>
               </div>
-
-              {/* Sun & Moon Times */}
-              <div className="bg-[#141414] border border-[#2C2C2C] rounded-xl p-4 grid grid-cols-2 gap-3">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">Surya Udayam (Sunrise)</span>
-                  <p className="text-sm font-semibold text-gray-200 mt-0.5">☀️ {selectedViewPanchangam.sunrise}</p>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-orange-400 tracking-wider block">Surya Astamayam (Sunset)</span>
-                  <p className="text-sm font-semibold text-gray-200 mt-0.5">🌙 {selectedViewPanchangam.sunset}</p>
-                </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-orange-400 tracking-wider block">Surya Astamayam (Sunset)</span>
+                <p className="text-sm font-semibold text-gray-200 mt-0.5">🌙 {selectedViewPanchangam.sunset}</p>
               </div>
+            </div>
 
-              {/* Auspicious Timings */}
-              <div className="bg-[#141414] border border-emerald-900/30 rounded-xl p-4 space-y-2">
-                <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider block">
-                  Auspicious Timings (శుభ సమయాలు)
-                </span>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <span className="text-gray-400 block text-[11px]">Abhijit Muhurtham:</span>
-                    <strong className="text-emerald-300">{selectedViewPanchangam.abhijit || '11:45 AM - 12:35 PM'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block text-[11px]">Amrita Kalam:</span>
-                    <strong className="text-emerald-300">{selectedViewPanchangam.amritakalam || '02:15 PM - 03:50 PM'}</strong>
-                  </div>
+            {/* Auspicious Timings */}
+            <div className="bg-[#141414] border border-emerald-900/30 rounded-xl p-4 space-y-2">
+              <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider block">
+                Auspicious Timings (శుభ సమయాలు)
+              </span>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span className="text-gray-400 block text-[11px]">Abhijit Muhurtham:</span>
+                  <strong className="text-emerald-300">{selectedViewPanchangam.abhijit || '11:45 AM - 12:35 PM'}</strong>
                 </div>
-              </div>
-
-              {/* Inauspicious Timings */}
-              <div className="bg-[#141414] border border-rose-900/30 rounded-xl p-4 space-y-2">
-                <span className="text-[10px] uppercase font-bold text-rose-400 tracking-wider block">
-                  Inauspicious Timings (వర్జ్యం / దుర్ముహూర్తం)
-                </span>
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  <div>
-                    <span className="text-gray-400 block text-[11px]">Rahu Kalam:</span>
-                    <strong className="text-rose-400 font-mono text-[11px]">{selectedViewPanchangam.rahuKalam}</strong>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block text-[11px]">Yamagandam:</span>
-                    <strong className="text-rose-400 font-mono text-[11px]">{selectedViewPanchangam.yamagandam || '01:30 PM - 03:00 PM'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block text-[11px]">Varjyam:</span>
-                    <strong className="text-rose-400 font-mono text-[11px]">{selectedViewPanchangam.varjyam || '08:30 AM - 10:05 AM'}</strong>
-                  </div>
+                <div>
+                  <span className="text-gray-400 block text-[11px]">Amrita Kalam:</span>
+                  <strong className="text-emerald-300">{selectedViewPanchangam.amritakalam || '02:15 PM - 03:50 PM'}</strong>
                 </div>
               </div>
             </div>
 
-            {/* Footer */}
-            <div className="p-4 border-t border-[#2C2C2C] bg-[#171717] flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsViewPanchangamModalOpen(false);
-                  handleOpenCreatePanchangamOverride(selectedViewPanchangam);
-                }}
-                className="flex items-center gap-1.5 px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 rounded-lg text-amber-300 font-semibold text-xs transition"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Customize / Override This Day</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsViewPanchangamModalOpen(false)}
-                className="px-5 py-2 bg-[#252525] hover:bg-[#303030] border border-[#3A3A3A] rounded-lg text-gray-200 font-semibold text-xs transition"
-              >
-                Close
-              </button>
+            {/* Inauspicious Timings */}
+            <div className="bg-[#141414] border border-rose-900/30 rounded-xl p-4 space-y-2">
+              <span className="text-[10px] uppercase font-bold text-rose-400 tracking-wider block">
+                Inauspicious Timings (వర్జ్యం / దుర్ముహూర్తం)
+              </span>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="text-gray-400 block text-[11px]">Rahu Kalam:</span>
+                  <strong className="text-rose-400 font-mono text-[11px]">{selectedViewPanchangam.rahuKalam}</strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[11px]">Yamagandam:</span>
+                  <strong className="text-rose-400 font-mono text-[11px]">{selectedViewPanchangam.yamagandam || '01:30 PM - 03:00 PM'}</strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[11px]">Varjyam:</span>
+                  <strong className="text-rose-400 font-mono text-[11px]">{selectedViewPanchangam.varjyam || '08:30 AM - 10:05 AM'}</strong>
+                </div>
+              </div>
             </div>
           </div>
+
+          {/* Footer */}
+          <div className="p-4 border-t border-[#2C2C2C] bg-[#171717] flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                setIsViewPanchangamModalOpen(false);
+                handleOpenCreatePanchangamOverride(selectedViewPanchangam);
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 rounded-lg text-amber-300 font-semibold text-xs transition"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Customize / Override This Day</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsViewPanchangamModalOpen(false)}
+              className="px-5 py-2 bg-[#252525] hover:bg-[#303030] border border-[#3A3A3A] rounded-lg text-gray-200 font-semibold text-xs transition"
+            >
+              Close
+            </button>
+          </div>
         </div>
-      )}
+      </div>
+    )
+  }
 
-      {/* Modal Dialog for Create / Edit Panchangam Daily Override */}
-      {isPanchangamModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1C1C1C] border border-[#FFB300]/50 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
-            {/* Header */}
-            <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between bg-[#171717]">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400">
-                  <Compass className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-[#FFB300]">
-                    {panchangamForm.id ? 'Edit Panchangam Daily Override' : 'Create / Override Panchangam Day'}
-                  </h3>
-                  <p className="text-xs text-gray-400">
-                    Saves directly to MySQL `panchangam_entries` and `panchangam_translations`.
-                  </p>
-                </div>
+  {/* Modal Dialog for Create / Edit Panchangam Daily Override */ }
+  {
+    isPanchangamModalOpen && (
+      <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#1C1C1C] border border-[#FFB300]/50 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
+          {/* Header */}
+          <div className="p-5 border-b border-[#2C2C2C] flex items-center justify-between bg-[#171717]">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400">
+                <Compass className="w-5 h-5" />
               </div>
-              <button
-                onClick={() => setIsPanchangamModalOpen(false)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-neutral-800 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div>
+                <h3 className="text-base font-bold text-[#FFB300]">
+                  {panchangamForm.id ? 'Edit Panchangam Daily Override' : 'Create / Override Panchangam Day'}
+                </h3>
+                <p className="text-xs text-gray-400">
+                  Saves directly to MySQL `panchangam_entries` and `panchangam_translations`.
+                </p>
+              </div>
             </div>
+            <button
+              onClick={() => setIsPanchangamModalOpen(false)}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-neutral-800 transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-            {/* Scrollable Form */}
-            <form onSubmit={handleSavePanchangamOverride} className="p-6 overflow-y-auto space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Calendar Date *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={panchangamForm.date}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, date: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Location / City Name
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.city}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, city: e.target.value })}
-                    placeholder="e.g. Hyderabad"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Vaaram (Weekday)
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.vaaram}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, vaaram: e.target.value })}
-                    placeholder="e.g. Guruvaaram / Thursday"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Paksham
-                  </label>
-                  <select
-                    value={panchangamForm.paksham}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, paksham: e.target.value })}
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  >
-                    <option value="Shukla Paksha">Shukla Paksha (శుక్ల పక్షం)</option>
-                    <option value="Krishna Paksha">Krishna Paksha (కృష్ణ పక్షం)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                    Samvatsaram
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.samvatsaram}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, samvatsaram: e.target.value })}
-                    placeholder="e.g. Sri Krodhi Naama Samvatsara"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-              </div>
-
-              {/* Tithi & Nakshatra */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-3.5 bg-[#141414] border border-[#2C2C2C] rounded-xl space-y-3">
-                  <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
-                    Tithi Configuration
-                  </span>
-                  <div>
-                    <label className="block text-[11px] text-gray-400 mb-1">Tithi Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={panchangamForm.tithi}
-                      onChange={(e) => setPanchangamForm({ ...panchangamForm, tithi: e.target.value })}
-                      placeholder="e.g. Ekadashi, Purnima, Amavasya..."
-                      className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-gray-400 mb-1">Tithi End Time</label>
-                    <input
-                      type="text"
-                      value={panchangamForm.tithiEndTime}
-                      onChange={(e) => setPanchangamForm({ ...panchangamForm, tithiEndTime: e.target.value })}
-                      placeholder="e.g. 04:15 PM"
-                      className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3.5 bg-[#141414] border border-[#2C2C2C] rounded-xl space-y-3">
-                  <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider block">
-                    Nakshatram Configuration
-                  </span>
-                  <div>
-                    <label className="block text-[11px] text-gray-400 mb-1">Nakshatra Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={panchangamForm.nakshatram}
-                      onChange={(e) => setPanchangamForm({ ...panchangamForm, nakshatram: e.target.value })}
-                      placeholder="e.g. Rohini, Ashwini, Uttara..."
-                      className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-sky-400"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-gray-400 mb-1">Nakshatra End Time</label>
-                    <input
-                      type="text"
-                      value={panchangamForm.nakshatraEndTime}
-                      onChange={(e) => setPanchangamForm({ ...panchangamForm, nakshatraEndTime: e.target.value })}
-                      placeholder="e.g. 06:30 PM"
-                      className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-sky-400"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Sun Times & Rahu Kalam */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Sunrise (సూర్యోదయం)
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.sunrise}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, sunrise: e.target.value })}
-                    placeholder="06:15 AM"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Sunset (సూర్యాస్తమయం)
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.sunset}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, sunset: e.target.value })}
-                    placeholder="06:05 PM"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Rahu Kalam (రాహుకాలం)
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.rahuKalam}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, rahuKalam: e.target.value })}
-                    placeholder="04:30 PM - 06:00 PM"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-rose-400"
-                  />
-                </div>
-              </div>
-
-              {/* Additional Auspicious / Inauspicious Kala */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Abhijit Muhurtham
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.abhijit}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, abhijit: e.target.value })}
-                    placeholder="11:45 AM - 12:35 PM"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-emerald-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Varjyam
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.varjyam}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, varjyam: e.target.value })}
-                    placeholder="08:30 AM - 10:05 AM"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-rose-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
-                    Yamagandam
-                  </label>
-                  <input
-                    type="text"
-                    value={panchangamForm.yamagandam}
-                    onChange={(e) => setPanchangamForm({ ...panchangamForm, yamagandam: e.target.value })}
-                    placeholder="01:30 PM - 03:00 PM"
-                    className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-rose-400"
-                  />
-                </div>
-              </div>
-
+          {/* Scrollable Form */}
+          <form onSubmit={handleSavePanchangamOverride} className="p-6 overflow-y-auto space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
-                  Ayana & Ritu
+                  Calendar Date *
                 </label>
                 <input
-                  type="text"
-                  value={panchangamForm.ayanaRitu}
-                  onChange={(e) => setPanchangamForm({ ...panchangamForm, ayanaRitu: e.target.value })}
-                  placeholder="e.g. Uttarayanam / Shishira Ritu"
+                  type="date"
+                  required
+                  value={panchangamForm.date}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, date: e.target.value })}
                   className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
                 />
               </div>
 
-              {/* Form Footer */}
-              <div className="flex justify-between items-center gap-3 pt-4 border-t border-[#2C2C2C]">
-                <button
-                  type="button"
-                  onClick={() => openTranslationModal('panchangam', panchangamForm.id || undefined, [
-                    { key: 'tithi', label: 'Tithi Name', value: panchangamForm.tithi },
-                    { key: 'nakshatram', label: 'Nakshatram', value: panchangamForm.nakshatram },
-                    { key: 'vaaram', label: 'Vaaram (Weekday)', value: panchangamForm.vaaram },
-                    { key: 'samvatsaram', label: 'Samvatsaram', value: panchangamForm.samvatsaram },
-                  ], (trans) => {
-                    setPanchangamForm((prev: any) => ({
-                      ...prev,
-                      tithi: trans.tithi || prev.tithi,
-                      nakshatram: trans.nakshatram || prev.nakshatram,
-                      vaaram: trans.vaaram || prev.vaaram,
-                      samvatsaram: trans.samvatsaram || prev.samvatsaram,
-                    }));
-                  })}
-                  className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>✨ Translate (v3)</span>
-                </button>
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                  Location / City Name
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.city}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, city: e.target.value })}
+                  placeholder="e.g. Hyderabad"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+            </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsPanchangamModalOpen(false)}
-                    className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSavingPanchangam}
-                    className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-5 py-2.5 rounded-lg text-xs font-bold transition shadow-md flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{isSavingPanchangam ? 'Saving...' : panchangamForm.id ? 'Update Panchangam' : 'Save Override'}</span>
-                  </button>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                  Vaaram (Weekday)
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.vaaram}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, vaaram: e.target.value })}
+                  placeholder="e.g. Guruvaaram / Thursday"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                  Paksham
+                </label>
+                <select
+                  value={panchangamForm.paksham}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, paksham: e.target.value })}
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                >
+                  <option value="Shukla Paksha">Shukla Paksha (శుక్ల పక్షం)</option>
+                  <option value="Krishna Paksha">Krishna Paksha (కృష్ణ పక్షం)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                  Samvatsaram
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.samvatsaram}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, samvatsaram: e.target.value })}
+                  placeholder="e.g. Sri Krodhi Naama Samvatsara"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+            </div>
+
+            {/* Tithi & Nakshatra */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-3.5 bg-[#141414] border border-[#2C2C2C] rounded-xl space-y-3">
+                <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
+                  Tithi Configuration
+                </span>
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">Tithi Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={panchangamForm.tithi}
+                    onChange={(e) => setPanchangamForm({ ...panchangamForm, tithi: e.target.value })}
+                    placeholder="e.g. Ekadashi, Purnima, Amavasya..."
+                    className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">Tithi End Time</label>
+                  <input
+                    type="text"
+                    value={panchangamForm.tithiEndTime}
+                    onChange={(e) => setPanchangamForm({ ...panchangamForm, tithiEndTime: e.target.value })}
+                    placeholder="e.g. 04:15 PM"
+                    className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-emerald-400"
+                  />
                 </div>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
 
-      <TranslationModal
-        isOpen={translationModalOpen}
-        onClose={() => setTranslationModalOpen(false)}
-        module={translationTargetModule}
-        recordId={translationRecordId}
-        fields={translationFields}
-        apiBaseUrl={API_BASE_URL}
-        currentLang={selectedLang}
-        onApplyToEditor={translationApplyHandler}
-      />
-    </div>
+              <div className="p-3.5 bg-[#141414] border border-[#2C2C2C] rounded-xl space-y-3">
+                <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider block">
+                  Nakshatram Configuration
+                </span>
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">Nakshatra Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={panchangamForm.nakshatram}
+                    onChange={(e) => setPanchangamForm({ ...panchangamForm, nakshatram: e.target.value })}
+                    placeholder="e.g. Rohini, Ashwini, Uttara..."
+                    className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-sky-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">Nakshatra End Time</label>
+                  <input
+                    type="text"
+                    value={panchangamForm.nakshatraEndTime}
+                    onChange={(e) => setPanchangamForm({ ...panchangamForm, nakshatraEndTime: e.target.value })}
+                    placeholder="e.g. 06:30 PM"
+                    className="w-full bg-[#1B1B1B] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-sky-400"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Sun Times & Rahu Kalam */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
+                  Sunrise (సూర్యోదయం)
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.sunrise}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, sunrise: e.target.value })}
+                  placeholder="06:15 AM"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
+                  Sunset (సూర్యాస్తమయం)
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.sunset}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, sunset: e.target.value })}
+                  placeholder="06:05 PM"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
+                  Rahu Kalam (రాహుకాలం)
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.rahuKalam}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, rahuKalam: e.target.value })}
+                  placeholder="04:30 PM - 06:00 PM"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-rose-400"
+                />
+              </div>
+            </div>
+
+            {/* Additional Auspicious / Inauspicious Kala */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
+                  Abhijit Muhurtham
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.abhijit}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, abhijit: e.target.value })}
+                  placeholder="11:45 AM - 12:35 PM"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
+                  Varjyam
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.varjyam}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, varjyam: e.target.value })}
+                  placeholder="08:30 AM - 10:05 AM"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-rose-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-300 uppercase mb-1">
+                  Yamagandam
+                </label>
+                <input
+                  type="text"
+                  value={panchangamForm.yamagandam}
+                  onChange={(e) => setPanchangamForm({ ...panchangamForm, yamagandam: e.target.value })}
+                  placeholder="01:30 PM - 03:00 PM"
+                  className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-rose-400"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-300 uppercase mb-1.5">
+                Ayana & Ritu
+              </label>
+              <input
+                type="text"
+                value={panchangamForm.ayanaRitu}
+                onChange={(e) => setPanchangamForm({ ...panchangamForm, ayanaRitu: e.target.value })}
+                placeholder="e.g. Uttarayanam / Shishira Ritu"
+                className="w-full bg-[#141414] border border-[#2C2C2C] rounded-lg px-3.5 py-2.5 text-xs text-gray-100 focus:outline-none focus:border-[#FFB300]"
+              />
+            </div>
+
+            {/* Form Footer */}
+            <div className="flex justify-between items-center gap-3 pt-4 border-t border-[#2C2C2C]">
+              <button
+                type="button"
+                onClick={() => openTranslationModal('panchangam', panchangamForm.id || undefined, [
+                  { key: 'tithi', label: 'Tithi Name', value: panchangamForm.tithi },
+                  { key: 'nakshatram', label: 'Nakshatram', value: panchangamForm.nakshatram },
+                  { key: 'vaaram', label: 'Vaaram (Weekday)', value: panchangamForm.vaaram },
+                  { key: 'samvatsaram', label: 'Samvatsaram', value: panchangamForm.samvatsaram },
+                ], (trans) => {
+                  setPanchangamForm((prev: any) => ({
+                    ...prev,
+                    tithi: trans.tithi || prev.tithi,
+                    nakshatram: trans.nakshatram || prev.nakshatram,
+                    vaaram: trans.vaaram || prev.vaaram,
+                    samvatsaram: trans.samvatsaram || prev.samvatsaram,
+                  }));
+                })}
+                className="bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>✨ Translate (v3)</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPanchangamModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs text-gray-400 hover:text-gray-200 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingPanchangam}
+                  className="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white px-5 py-2.5 rounded-lg text-xs font-bold transition shadow-md flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{isSavingPanchangam ? 'Saving...' : panchangamForm.id ? 'Update Panchangam' : 'Save Override'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  <TranslationModal
+    isOpen={translationModalOpen}
+    onClose={() => setTranslationModalOpen(false)}
+    module={translationTargetModule}
+    recordId={translationRecordId}
+    fields={translationFields}
+    apiBaseUrl={API_BASE_URL}
+    currentLang={selectedLang}
+    onApplyToEditor={translationApplyHandler}
+  />
+    </div >
   );
 }
