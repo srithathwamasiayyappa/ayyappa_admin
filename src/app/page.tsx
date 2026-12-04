@@ -886,6 +886,7 @@ export default function EnterpriseSuperAdminDashboard() {
   const [editingTypeId, setEditingTypeId] = useState<number | null>(null);
   const [typeFormCategoryId, setTypeFormCategoryId] = useState<number | ''>('');
   const [typeFormParentId, setTypeFormParentId] = useState<number | string>('all');
+  const [typeFormSubcategories, setTypeFormSubcategories] = useState<SubcategoryItem[]>([]);
   const [allSubcategoriesList, setAllSubcategoriesList] = useState<SubcategoryItem[]>([]);
   const [typeFormTitle, setTypeFormTitle] = useState('');
   const [typeFormSlug, setTypeFormSlug] = useState('');
@@ -4111,15 +4112,16 @@ export default function EnterpriseSuperAdminDashboard() {
         body: JSON.stringify(editingCategoryService),
       });
 
-      if (res.ok) {
+      const resJson = await res.json().catch(() => ({}));
+
+      if (res.ok && resJson?.success !== false) {
         setNotification(isExisting ? `Devotional service "${editingCategoryService.title}" updated successfully.` : `Devotional service "${editingCategoryService.title}" created successfully.`);
         setTimeout(() => setNotification(null), 3500);
         setIsServiceEditModalOpen(false);
         setEditingCategoryService(null);
         loadCategoryServices();
       } else {
-        const errJson = await res.json().catch(() => ({}));
-        alert(errJson.message || 'Failed to save devotional service.');
+        alert(resJson?.message || 'Failed to save devotional service.');
       }
     } catch (err: any) {
       alert(err.message || 'Network error saving devotional service.');
@@ -7932,16 +7934,30 @@ export default function EnterpriseSuperAdminDashboard() {
                           onChange={(e) => {
                             const newParent = e.target.value;
                             setTypeFormParentId(newParent);
-                            const subPool = allSubcategoriesList.length > 0 ? allSubcategoriesList : subcategories;
-                            const filtered = newParent === 'all'
-                              ? subPool
-                              : subPool.filter(s => String(s.parentId) === String(newParent) || String(s.parentSlug) === String(newParent));
-                            if (filtered.length > 0) {
-                              if (!filtered.some(s => Number(s.id) === Number(typeFormCategoryId))) {
-                                setTypeFormCategoryId(Number(filtered[0].id));
+                            if (newParent === 'all') {
+                              setTypeFormSubcategories([]);
+                              const subPool = allSubcategoriesList.length > 0 ? allSubcategoriesList : subcategories;
+                              if (subPool.length > 0 && !subPool.some(s => Number(s.id) === Number(typeFormCategoryId))) {
+                                setTypeFormCategoryId(Number(subPool[0].id));
                               }
                             } else {
-                              setTypeFormCategoryId('');
+                              adminFetch(`${API_BASE_URL}/admin/subcategories?parentId=${encodeURIComponent(String(newParent))}&limit=200&lang=${selectedLang}`)
+                                .then(res => res.json())
+                                .then(res => {
+                                  const list: SubcategoryItem[] = res && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+                                  setTypeFormSubcategories(list);
+                                  if (list.length > 0) {
+                                    if (!list.some(s => Number(s.id) === Number(typeFormCategoryId))) {
+                                      setTypeFormCategoryId(Number(list[0].id));
+                                    }
+                                  } else {
+                                    setTypeFormCategoryId('');
+                                  }
+                                })
+                                .catch(() => {
+                                  setTypeFormSubcategories([]);
+                                  setTypeFormCategoryId('');
+                                });
                             }
                           }}
                           className="w-full bg-[#071C14] border border-[#1E5C41] rounded-lg px-3 py-2 text-[#FEF08A] font-medium focus:outline-none focus:border-[#FFB300]"
@@ -7964,7 +7980,9 @@ export default function EnterpriseSuperAdminDashboard() {
                               const subPool = allSubcategoriesList.length > 0 ? allSubcategoriesList : subcategories;
                               const count = typeFormParentId === 'all'
                                 ? subPool.length
-                                : subPool.filter(s => String(s.parentId) === String(typeFormParentId) || String(s.parentSlug) === String(typeFormParentId)).length;
+                                : (typeFormSubcategories.length > 0
+                                    ? typeFormSubcategories.length
+                                    : subPool.filter(s => String(s.parentId) === String(typeFormParentId) || String(s.parentSlug) === String(typeFormParentId)).length);
                               return `(${count} available)`;
                             })()}
                           </span>
@@ -7989,7 +8007,9 @@ export default function EnterpriseSuperAdminDashboard() {
                             const subPool = allSubcategoriesList.length > 0 ? allSubcategoriesList : subcategories;
                             const filtered = typeFormParentId === 'all'
                               ? subPool
-                              : subPool.filter(s => String(s.parentId) === String(typeFormParentId) || String(s.parentSlug) === String(typeFormParentId));
+                              : (typeFormSubcategories.length > 0
+                                  ? typeFormSubcategories
+                                  : subPool.filter(s => String(s.parentId) === String(typeFormParentId) || String(s.parentSlug) === String(typeFormParentId)));
                             return filtered.map(s => (
                               <option key={s.id} value={s.id}>
                                 {s.parentTitle ? `${s.parentTitle} ➔ ` : ''}{s.title} (#{s.id})
