@@ -886,6 +886,8 @@ export default function EnterpriseSuperAdminDashboard() {
   const [editingTypeId, setEditingTypeId] = useState<number | null>(null);
   const [typeFormCategoryId, setTypeFormCategoryId] = useState<number | ''>('');
   const [typeFormParentId, setTypeFormParentId] = useState<number | string>('all');
+  const [typeFormImage, setTypeFormImage] = useState<string>('');
+  const [previewImageModal, setPreviewImageModal] = useState<{ url: string; title: string; x: number; y: number } | null>(null);
   const [typeFormSubcategories, setTypeFormSubcategories] = useState<SubcategoryItem[]>([]);
   const [allSubcategoriesList, setAllSubcategoriesList] = useState<SubcategoryItem[]>([]);
   const [typeFormTitle, setTypeFormTitle] = useState('');
@@ -3670,6 +3672,7 @@ export default function EnterpriseSuperAdminDashboard() {
     }
     setTypeFormSacredText('');
     setTypeFormMeaning('');
+    setTypeFormImage('');
     setTypeFormDisplayOrder(devotionalContent.length + 1);
     setTypeFormStatus('active');
     setTypeFormIsPublished(true);
@@ -3694,6 +3697,7 @@ export default function EnterpriseSuperAdminDashboard() {
 
     setTypeFormSacredText(item.sacredText || '');
     setTypeFormMeaning(item.meaning || '');
+    setTypeFormImage((item as any).featuredImage || (item as any).imageUrl || (item as any).image || '');
     setTypeFormDisplayOrder(item.displayOrder || 1);
     const effStatus = (item as any).status || (item.isPublished !== false ? 'active' : 'inactive');
     setTypeFormStatus(effStatus);
@@ -3709,6 +3713,9 @@ export default function EnterpriseSuperAdminDashboard() {
         if (d.status) {
           setTypeFormStatus(d.status);
           setTypeFormIsPublished(d.status === 'active');
+        }
+        if (d.featuredImage || d.imageUrl || d.image) {
+          setTypeFormImage(d.featuredImage || d.imageUrl || d.image);
         }
         if (d.hasExactTranslation) {
           setTypeFormTitle(d.exactTitle || d.title || '');
@@ -3747,6 +3754,7 @@ export default function EnterpriseSuperAdminDashboard() {
       slug: typeFormSlug.trim() || `type-${Date.now()}`,
       sacredText: typeFormSacredText.trim(),
       meaning: typeFormMeaning.trim(),
+      featuredImage: typeFormImage.trim(),
       displayOrder: Number(typeFormDisplayOrder) || 1,
       status: typeFormStatus,
       isPublished: typeFormStatus === 'active',
@@ -3784,7 +3792,7 @@ export default function EnterpriseSuperAdminDashboard() {
         }));
       }
       setPageMode('LIST');
-      loadDevotionalContent(1, searchQuery, String(typeFormCategoryId), typeLimit);
+      loadDevotionalContent(1, searchQuery, selectedSubcategoryForTypes, typeLimit);
       loadSubcategoriesTypeCounts();
     } catch (e: any) {
       alert('Error saving type: ' + e.message);
@@ -5188,6 +5196,39 @@ export default function EnterpriseSuperAdminDashboard() {
 
   return (
     <div className="flex h-screen bg-[#121212] overflow-hidden text-gray-100">
+      {previewImageModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40"
+          onClick={() => setPreviewImageModal(null)}
+        >
+          <div
+            style={{
+              left: Math.min(previewImageModal.x, typeof window !== 'undefined' ? window.innerWidth - 240 : 400),
+              top: Math.max(16, Math.min(previewImageModal.y - 40, typeof window !== 'undefined' ? window.innerHeight - 240 : 400))
+            }}
+            className="fixed w-56 bg-[#0B231A] border border-[#1E5C41] rounded-2xl p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-bold text-[#FEF08A] truncate pr-2">{previewImageModal.title}</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewImageModal(null)}
+                className="px-2 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-gray-300 text-[11px] font-semibold transition"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex items-center justify-center bg-[#061A13] rounded-xl p-2 border border-[#1E5C41]">
+              <img
+                src={previewImageModal.url}
+                alt={previewImageModal.title}
+                className="w-40 h-40 rounded-lg object-cover"
+              />
+            </div>
+          </div>
+        </div>
+      )}
       {/* Industry-Level Animated Toast Notification */}
       {adminToast && (
         <div
@@ -5657,11 +5698,24 @@ export default function EnterpriseSuperAdminDashboard() {
                                         className="w-7 h-7 object-contain opacity-90 group-hover/art:opacity-100 transition"
                                         onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                       />
-                                      <label
-                                        className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center cursor-pointer transition"
-                                        title="Upload / Change Image"
-                                      >
-                                        <Upload className="w-3.5 h-3.5 text-amber-400" />
+                                      <div className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center gap-0.5 transition">
+                                        <button
+                                          type="button"
+                                          title="View Image"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            setPreviewImageModal({ url: resolveArtworkUrl(artworkSrc), title: service.title, x: rect.right + 12, y: rect.top });
+                                          }}
+                                          className="p-0.5 rounded hover:bg-white/20 text-sky-300 transition"
+                                        >
+                                          <Eye className="w-3 h-3" />
+                                        </button>
+                                        <label
+                                          className="p-0.5 rounded hover:bg-white/20 cursor-pointer transition"
+                                          title="Upload / Change Image"
+                                        >
+                                          <Upload className="w-3 h-3 text-amber-400" />
                                         <input
                                           type="file"
                                           accept="image/png, image/jpeg, image/webp"
@@ -5669,6 +5723,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                           className="hidden"
                                         />
                                       </label>
+                                      </div>
                                     </div>
                                   ) : (
                                     <label
@@ -6298,7 +6353,7 @@ export default function EnterpriseSuperAdminDashboard() {
                               #{t.dbId || idx + 1}
                             </td>
                             <td className="py-3 px-4">
-                              <div className="w-14 h-10 rounded-md overflow-hidden bg-neutral-900 border border-[#2C2C2C] relative">
+                              <div className="w-14 h-10 rounded-md overflow-hidden bg-neutral-900 border border-[#2C2C2C] relative group">
                                 <img
                                   src={resolveTempleImageUrl(t.thumbnailUrl || t.heroImageUrl)}
                                   alt={t.name}
@@ -6307,6 +6362,56 @@ export default function EnterpriseSuperAdminDashboard() {
                                     e.currentTarget.src = 'https://saranamayyappa.in/images/temples/banner-sabarimala-hd.png';
                                   }}
                                 />
+                                <div className="absolute inset-0 bg-black/75 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    title="View Image"
+                                    onClick={(e) => {
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      setPreviewImageModal({ url: resolveTempleImageUrl(t.thumbnailUrl || t.heroImageUrl), title: t.name, x: rect.right + 12, y: rect.top });
+                                    }}
+                                    className="p-1 rounded hover:bg-white/20 text-sky-300 transition"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                  <label className="p-1 rounded hover:bg-white/20 text-amber-300 cursor-pointer transition" title="Upload Banner">
+                                    <Upload className="w-3.5 h-3.5" />
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (!file) return;
+                                        if (!file.type.startsWith('image/')) {
+                                          alert('Please select a valid image file');
+                                          return;
+                                        }
+                                        const reader = new FileReader();
+                                        reader.onload = async (ev) => {
+                                          const b64 = ev.target?.result as string;
+                                          if (!b64) return;
+                                          try {
+                                            const res = await adminFetch(`${API_BASE_URL}/admin/temples/${t.dbId || t.id}`, {
+                                              method: 'PUT',
+                                              headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ thumbnailUrl: b64 })
+                                            });
+                                            if (res.ok) {
+                                              showToast('Banner Updated', `Banner updated for "${t.name}".`);
+                                              loadAdminTemples();
+                                            } else {
+                                              alert('Failed to upload banner.');
+                                            }
+                                          } catch {
+                                            alert('Failed to upload banner.');
+                                          }
+                                        };
+                                        reader.readAsDataURL(file);
+                                      }}
+                                    />
+                                  </label>
+                                </div>
                               </div>
                             </td>
                             <td className="py-3 px-4">
@@ -7888,7 +7993,7 @@ export default function EnterpriseSuperAdminDashboard() {
                     className="flex items-center gap-1.5 px-5 py-2 bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] font-bold text-xs rounded-lg transition shadow-lg shadow-amber-500/20"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>Save Type to MySQL</span>
+                    <span>SAVE</span>
                   </button>
                 </div>
               </div>
@@ -8049,6 +8154,68 @@ export default function EnterpriseSuperAdminDashboard() {
                     </div>
                   </div>
 
+                  <div className="bg-[#071C14] border border-[#1E5C41] rounded-xl p-4 space-y-3">
+                    <label className="block font-bold text-gray-300 uppercase">
+                      Thumbnail / Featured Image
+                    </label>
+                    <div className="flex flex-wrap items-center gap-4">
+                      {typeFormImage ? (
+                        <img
+                          src={typeFormImage}
+                          alt="Type preview"
+                          className="w-16 h-16 rounded-lg object-cover border border-[#1E5C41] bg-[#061A13]"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-lg border border-dashed border-[#1E5C41] bg-[#061A13] flex items-center justify-center text-gray-500">
+                          <BookOpen className="w-5 h-5 opacity-50" />
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-[220px] space-y-2">
+                        <div className="flex items-center gap-2">
+                          <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E5C41] hover:bg-[#267352] text-white text-xs font-semibold transition">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Upload Image</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (!file.type.startsWith('image/')) {
+                                  alert('Please select a valid image file (PNG, JPG, or WebP)');
+                                  return;
+                                }
+                                const reader = new FileReader();
+                                reader.onload = (ev) => {
+                                  const b64 = ev.target?.result as string;
+                                  if (b64) setTypeFormImage(b64);
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                            />
+                          </label>
+                          {typeFormImage && (
+                            <button
+                              type="button"
+                              onClick={() => setTypeFormImage('')}
+                              className="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/70 text-red-300 text-xs font-semibold border border-red-800/50 transition"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={typeFormImage}
+                          onChange={(e) => setTypeFormImage(e.target.value)}
+                          placeholder="Or paste image URL (https://...)"
+                          className="w-full bg-[#061A13] border border-[#1E5C41] rounded-lg px-3 py-1.5 text-xs text-gray-200 focus:outline-none focus:border-[#FFB300]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block font-bold text-[#FFB300] uppercase mb-1">
                       Sacred Chanting / Sanskrit / Telugu Mantras (Recitation Text)
@@ -8134,7 +8301,7 @@ export default function EnterpriseSuperAdminDashboard() {
                         onClick={handleSaveType}
                         className="bg-[#FFB300] hover:bg-[#FFA000] text-[#071C14] px-5 py-2 rounded-lg text-xs font-bold transition shadow-lg shadow-amber-500/20"
                       >
-                        Save Type to MySQL
+                        SAVE
                       </button>
                     </div>
                   </div>
@@ -8388,7 +8555,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                     />
                                   </td>
                                   <td className="px-3 py-4 text-center">
-                                    <div className="w-10 h-10 rounded-lg bg-[#141414] border border-[#2C2C2C] overflow-hidden flex items-center justify-center mx-auto">
+                                    <div className="relative group w-10 h-10 rounded-lg bg-[#141414] border border-[#2C2C2C] overflow-hidden flex items-center justify-center mx-auto">
                                       {catImg ? (
                                         <img
                                           src={catImg.startsWith('http') ? catImg : `${API_ORIGIN}${catImg.startsWith('/') ? '' : '/'}${catImg}`}
@@ -8404,6 +8571,59 @@ export default function EnterpriseSuperAdminDashboard() {
                                       ) : (
                                         <span className="text-xs">🪔</span>
                                       )}
+                                      <div className="absolute inset-0 bg-black/75 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-0.5">
+                                        {catImg && (
+                                          <button
+                                            type="button"
+                                            title="View Image"
+                                            onClick={(e) => {
+                                              const rect = e.currentTarget.getBoundingClientRect();
+                                              const url = catImg.startsWith('http') ? catImg : `${API_ORIGIN}${catImg.startsWith('/') ? '' : '/'}${catImg}`;
+                                              setPreviewImageModal({ url, title: item.title, x: rect.right + 12, y: rect.top });
+                                            }}
+                                            className="p-0.5 rounded hover:bg-white/20 text-sky-300 transition"
+                                          >
+                                            <Eye className="w-3 h-3" />
+                                          </button>
+                                        )}
+                                        <label className="p-0.5 rounded hover:bg-white/20 text-amber-300 cursor-pointer transition" title="Upload Image">
+                                          <Upload className="w-3 h-3" />
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                              const file = e.target.files?.[0];
+                                              if (!file) return;
+                                              if (!file.type.startsWith('image/')) {
+                                                alert('Please select a valid image file');
+                                                return;
+                                              }
+                                              const reader = new FileReader();
+                                              reader.onload = async (ev) => {
+                                                const b64 = ev.target?.result as string;
+                                                if (!b64) return;
+                                                try {
+                                                  const res = await adminFetch(`${API_BASE_URL}/admin/categories/${item.id}`, {
+                                                    method: 'PUT',
+                                                    headers: { 'Content-Type': 'application/json' },
+                                                    body: JSON.stringify({ image: b64 })
+                                                  });
+                                                  if (res.ok) {
+                                                    showToast('Image Updated', `Image updated for "${item.title}".`);
+                                                    loadCategories();
+                                                  } else {
+                                                    alert('Failed to upload image.');
+                                                  }
+                                                } catch {
+                                                  alert('Failed to upload image.');
+                                                }
+                                              };
+                                              reader.readAsDataURL(file);
+                                            }}
+                                          />
+                                        </label>
+                                      </div>
                                     </div>
                                   </td>
                                   <td className="px-4 py-4 font-mono text-gray-500">#{item.id}</td>
@@ -8896,10 +9116,24 @@ export default function EnterpriseSuperAdminDashboard() {
                                             className="w-full h-full object-cover opacity-90 group-hover/art:opacity-100 transition"
                                             onError={(e: any) => { e.currentTarget.style.display = 'none'; }}
                                           />
-                                          <label
-                                            className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center cursor-pointer transition rounded-lg"
-                                            title="Upload / Change Image"
-                                          >
+                                          <div className="absolute inset-0 bg-black/75 opacity-0 group-hover/art:opacity-100 flex items-center justify-center gap-0.5 transition rounded-lg">
+                                            <button
+                                              type="button"
+                                              title="View Image"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                const rect = e.currentTarget.getBoundingClientRect();
+                                                const url = cleanImg.startsWith('http') || cleanImg.startsWith('data:') ? cleanImg : `${API_ORIGIN}${cleanImg.startsWith('/') ? '' : '/'}${cleanImg}`;
+                                                setPreviewImageModal({ url, title: sub.title, x: rect.right + 12, y: rect.top });
+                                              }}
+                                              className="p-0.5 rounded hover:bg-white/20 text-sky-300 transition"
+                                            >
+                                              <Eye className="w-3 h-3" />
+                                            </button>
+                                            <label
+                                              className="p-0.5 rounded hover:bg-white/20 cursor-pointer transition rounded-lg"
+                                              title="Upload / Change Image"
+                                            >
                                             <Upload className="w-3.5 h-3.5 text-amber-400" />
                                             <input
                                               type="file"
@@ -8908,6 +9142,7 @@ export default function EnterpriseSuperAdminDashboard() {
                                               className="hidden"
                                             />
                                           </label>
+                                          </div>
                                         </div>
                                       ) : (
                                         <label
@@ -9205,6 +9440,7 @@ export default function EnterpriseSuperAdminDashboard() {
                               />
                             </th>
                             <th className="px-4 py-3">ID</th>
+                            <th className="px-4 py-3">Image</th>
                             <th className="px-6 py-3">Type Title &amp; Slug</th>
                             <th className="px-6 py-3">Subcategory</th>
                             <th className="px-6 py-3">Status</th>
@@ -9231,6 +9467,78 @@ export default function EnterpriseSuperAdminDashboard() {
                                 />
                               </td>
                               <td className="px-4 py-4 font-mono text-gray-500">#{item.id}</td>
+                              <td className="px-4 py-4">
+                                {(() => {
+                                  const imgSrc = (item as any).featuredImage || (item as any).imageUrl || (item as any).thumbnailUrl || (item as any).image || (item as any).artwork;
+                                  return (
+                                    <div className="relative group w-10 h-10">
+                                      {imgSrc ? (
+                                        <img
+                                          src={imgSrc}
+                                          alt={item.title}
+                                          className="w-10 h-10 rounded-lg object-cover border border-[#2C2C2C] bg-[#121212]"
+                                        />
+                                      ) : (
+                                        <div className="w-10 h-10 rounded-lg border border-[#2C2C2C] bg-[#181818] flex items-center justify-center text-gray-500">
+                                          <BookOpen className="w-4 h-4 opacity-50" />
+                                        </div>
+                                      )}
+                                      <div className="absolute inset-0 rounded-lg bg-black/75 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-1">
+                                        {imgSrc && (
+                                          <button
+                                            type="button"
+                                            title="View Image"
+                                            onClick={(e) => {
+                                              const rect = e.currentTarget.getBoundingClientRect();
+                                              setPreviewImageModal({ url: imgSrc, title: item.title, x: rect.right + 12, y: rect.top });
+                                            }}
+                                            className="p-1 rounded hover:bg-white/20 text-sky-300 transition"
+                                          >
+                                            <Eye className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        <label className="p-1 rounded hover:bg-white/20 text-amber-300 cursor-pointer transition" title="Upload Image">
+                                          <Upload className="w-3.5 h-3.5" />
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                              const file = e.target.files?.[0];
+                                              if (!file) return;
+                                              if (!file.type.startsWith('image/')) {
+                                                alert('Please select a valid image file (PNG, JPG, or WebP)');
+                                                return;
+                                              }
+                                              const reader = new FileReader();
+                                              reader.onload = async (ev) => {
+                                                const b64 = ev.target?.result as string;
+                                                if (!b64) return;
+                                                try {
+                                                  const res = await adminFetch(`${API_BASE_URL}/admin/content/${item.id}`, {
+                                                    method: 'PUT',
+                                                    headers: { 'Content-Type': 'application/json' },
+                                                    body: JSON.stringify({ featuredImage: b64 })
+                                                  });
+                                                  if (res.ok) {
+                                                    showToast('Image Updated', `Image updated for "${item.title}".`);
+                                                    loadDevotionalContent(typePage, searchQuery, selectedSubcategoryForTypes, typeLimit);
+                                                  } else {
+                                                    alert('Failed to upload image.');
+                                                  }
+                                                } catch {
+                                                  alert('Failed to upload image.');
+                                                }
+                                              };
+                                              reader.readAsDataURL(file);
+                                            }}
+                                          />
+                                        </label>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </td>
                               <td className="px-6 py-4">
                                 <div className="font-semibold text-gray-100">{item.title}</div>
                                 <div className="font-mono text-[11px] text-amber-400/90">/{item.slug}</div>
